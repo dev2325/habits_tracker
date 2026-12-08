@@ -6,9 +6,11 @@ import {
   Plus,
   RefreshCw,
   Sparkles,
+  Trophy,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiClient } from './api/client';
+import { AchievementsAnalytics } from './components/AchievementsAnalytics';
 import { AuthForm } from './components/AuthForm';
 import { HabitCard } from './components/HabitCard';
 import { HabitModal } from './components/HabitModal';
@@ -17,6 +19,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import {
   CATEGORY_LABELS,
   CATEGORY_ORDER,
+  type AchievementsResponse,
   type Habit,
   type HabitCategory,
   type HabitInput,
@@ -24,13 +27,14 @@ import {
 } from './types';
 import { formatTodayHeading, getLocalToday } from './utils/dates';
 
-type ActiveTab = 'habits' | 'stats';
+type ActiveTab = 'habits' | 'achievements' | 'stats';
 
 export function HabitsAppContent() {
   const { user, loading: authLoading, login, register, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<ActiveTab>('habits');
   const [habits, setHabits] = useState<Habit[]>([]);
   const [stats, setStats] = useState<StatsOverview | null>(null);
+  const [achievementsData, setAchievementsData] = useState<AchievementsResponse | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyHabitIds, setBusyHabitIds] = useState<Set<string>>(new Set());
@@ -46,12 +50,14 @@ export function HabitsAppContent() {
     setDataLoading(true);
     setError(null);
     try {
-      const [fetchedHabits, fetchedStats] = await Promise.all([
+      const [fetchedHabits, fetchedStats, fetchedAchievements] = await Promise.all([
         apiClient.getHabits(today),
         apiClient.getStatsOverview(today),
+        Promise.resolve(apiClient.getAchievements?.(today)),
       ]);
       setHabits(fetchedHabits);
       setStats(fetchedStats);
+      setAchievementsData(fetchedAchievements ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось загрузить данные');
     } finally {
@@ -61,8 +67,14 @@ export function HabitsAppContent() {
 
   const refreshStats = useCallback(async () => {
     try {
-      const nextStats = await apiClient.getStatsOverview(today);
+      const [nextStats, nextAchievements] = await Promise.all([
+        apiClient.getStatsOverview(today),
+        Promise.resolve(apiClient.getAchievements?.(today)),
+      ]);
       setStats(nextStats);
+      if (nextAchievements) {
+        setAchievementsData(nextAchievements);
+      }
     } catch {
       // Non-blocking background refresh
     }
@@ -74,6 +86,7 @@ export function HabitsAppContent() {
     } else {
       setHabits([]);
       setStats(null);
+      setAchievementsData(null);
       setError(null);
     }
   }, [user, loadData]);
@@ -180,6 +193,14 @@ export function HabitsAppContent() {
               >
                 <ListChecks size={16} />
                 Привычки
+              </button>
+              <button
+                type="button"
+                className={`nav-tab ${activeTab === 'achievements' ? 'active' : ''}`}
+                onClick={() => setActiveTab('achievements')}
+              >
+                <Trophy size={16} />
+                Достижения и Аналитика
               </button>
               <button
                 type="button"
@@ -325,6 +346,15 @@ export function HabitsAppContent() {
               </div>
             )}
           </div>
+        ) : activeTab === 'achievements' ? (
+          achievementsData ? (
+            <AchievementsAnalytics data={achievementsData} today={today} />
+          ) : (
+            <div className="empty-state">
+              <div className="spinner" />
+              <p>Загружаем достижения...</p>
+            </div>
+          )
         ) : stats ? (
           <StatsDashboard stats={stats} />
         ) : (

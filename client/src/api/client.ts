@@ -1,4 +1,10 @@
-import type { Habit, HabitInput, StatsOverview, User } from '../types';
+import type {
+  AchievementsResponse,
+  Habit,
+  HabitInput,
+  StatsOverview,
+  User,
+} from '../types';
 import { getLocalToday } from '../utils/dates';
 
 const TOKEN_STORAGE_KEY = 'habits_tracker_token';
@@ -156,5 +162,54 @@ export const apiClient = {
     return request<StatsOverview>(
       `/api/stats/overview?today=${encodeURIComponent(today)}`,
     );
+  },
+
+  async getAchievements(today: string = getLocalToday()) {
+    return request<AchievementsResponse>(
+      `/api/achievements?today=${encodeURIComponent(today)}`,
+    );
+  },
+
+  async exportHabitsCsv(
+    today: string = getLocalToday(),
+  ): Promise<{ csvText: string; filename: string }> {
+    const token = getStoredToken();
+    const headers = new Headers();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+
+    const response = await fetch(`/api/export?today=${encodeURIComponent(today)}`, {
+      method: 'GET',
+      headers,
+    });
+
+    if (!response.ok) {
+      if (response.status === 401 && unauthorizedHandler) {
+        unauthorizedHandler();
+      }
+      const contentType = response.headers.get('content-type') ?? '';
+      const data = contentType.includes('application/json')
+        ? await response.json().catch(() => null)
+        : null;
+      const message =
+        (data && typeof data.error === 'string' && data.error) ||
+        `Не удалось экспортировать CSV (${response.status})`;
+      const code = data && typeof data.code === 'string' ? data.code : undefined;
+      throw new ApiError(response.status, message, code);
+    }
+
+    const disposition = response.headers.get('content-disposition') ?? '';
+    const utf8Match = disposition.match(/filename\*=UTF-8''([^;\s]+)/i);
+    const quotedMatch = disposition.match(/filename="([^"]+)"/i);
+    const plainMatch = disposition.match(/filename=([^;\s]+)/i);
+    const extracted =
+      (utf8Match && decodeURIComponent(utf8Match[1])) ||
+      (quotedMatch && quotedMatch[1]) ||
+      (plainMatch && plainMatch[1]);
+    const filename = extracted ? extracted.trim() : `habits-export-${today}.csv`;
+
+    const csvText = await response.text();
+    return { csvText, filename };
   },
 };

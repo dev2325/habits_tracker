@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import { apiClient, setStoredToken } from '../api/client';
-import type { Habit, StatsOverview, User } from '../types';
+import type { AchievementsResponse, Habit, StatsOverview, User } from '../types';
 import { addLocalDays, getLocalToday } from '../utils/dates';
 
 vi.mock('../api/client', async () => {
@@ -20,6 +20,8 @@ vi.mock('../api/client', async () => {
       deleteHabit: vi.fn(),
       toggleHabit: vi.fn(),
       getStatsOverview: vi.fn(),
+      getAchievements: vi.fn(),
+      exportHabitsCsv: vi.fn(),
     },
   };
 });
@@ -97,6 +99,46 @@ function makeStats(today: string): StatsOverview {
   };
 }
 
+function makeAchievements(today: string): AchievementsResponse {
+  return {
+    achievements: [
+      {
+        code: 'first_habit',
+        title: 'Первый шаг',
+        description: 'Создайте свою первую привычку',
+        icon: 'sparkles',
+        unlocked: true,
+        unlockedAt: '2026-12-01T10:00:00Z',
+        progress: 1,
+        target: 1,
+        percentage: 100,
+      },
+      {
+        code: 'streak_7',
+        title: 'Неделя без пропусков',
+        description: 'Достигните серии в 7 дней подряд',
+        icon: 'trophy',
+        unlocked: false,
+        unlockedAt: null,
+        progress: 3,
+        target: 7,
+        percentage: 43,
+      },
+    ],
+    summary: {
+      unlockedCount: 1,
+      totalCount: 8,
+      completionPercentage: 13,
+    },
+    monthlyHeatmap: Array.from({ length: 30 }, (_, idx) => ({
+      date: addLocalDays(today, -(29 - idx)),
+      count: idx === 29 ? 1 : 0,
+      totalHabits: 1,
+      level: idx === 29 ? 4 : 0,
+    })),
+  };
+}
+
 describe('App — authenticated user flow', () => {
   const today = getLocalToday();
 
@@ -106,6 +148,7 @@ describe('App — authenticated user flow', () => {
     vi.mocked(apiClient.me).mockResolvedValue({ user: MOCK_USER });
     vi.mocked(apiClient.getHabits).mockResolvedValue([makeHabit()]);
     vi.mocked(apiClient.getStatsOverview).mockResolvedValue(makeStats(today));
+    vi.mocked(apiClient.getAchievements).mockResolvedValue(makeAchievements(today));
   });
 
   it('loads habits, toggles completion, creates a new habit, views stats, and logs out', async () => {
@@ -150,6 +193,12 @@ describe('App — authenticated user flow', () => {
     await user.click(screen.getByRole('button', { name: 'Создать привычку' }));
 
     expect(await screen.findByText('Пить воду')).toBeInTheDocument();
+
+    // Switch to Achievements & Analytics tab
+    await user.click(screen.getByRole('button', { name: 'Достижения и Аналитика' }));
+    expect(screen.getByText('Открыто 1 из 8 достижений')).toBeInTheDocument();
+    expect(screen.getAllByTestId('monthly-heatmap-cell')).toHaveLength(30);
+    expect(screen.getByTestId('achievement-card-first_habit')).toBeInTheDocument();
 
     // Switch to Stats tab
     await user.click(screen.getByRole('button', { name: 'Статистика' }));

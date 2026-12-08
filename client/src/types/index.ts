@@ -54,6 +54,28 @@ export interface HeatmapDay {
   level: 0 | 1 | 2 | 3 | 4;
 }
 
+export interface AchievementItem {
+  code: string;
+  title: string;
+  description: string;
+  icon: string;
+  unlocked: boolean;
+  unlockedAt: string | null;
+  progress: number;
+  target: number;
+  percentage: number;
+}
+
+export interface AchievementsResponse {
+  achievements: AchievementItem[];
+  summary: {
+    unlockedCount: number;
+    totalCount: number;
+    completionPercentage: number;
+  };
+  monthlyHeatmap: HeatmapDay[];
+}
+
 export interface WeekdayStat {
   dayIndex: number;
   label: string;

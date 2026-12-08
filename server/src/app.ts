@@ -6,7 +6,9 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import helmet from 'helmet';
 import { ZodError } from 'zod';
 import { createAuthMiddleware } from './middleware/auth.js';
+import { createAchievementsRouter } from './routes/achievements.js';
 import { createAuthRouter } from './routes/auth.js';
+import { createExportRouter } from './routes/export.js';
 import { createHabitsRouter } from './routes/habits.js';
 import { createStatsRouter } from './routes/stats.js';
 import { getTodayUTC } from './services/streakService.js';
@@ -41,6 +43,8 @@ export function createApp(db: DatabaseSync, options: AppOptions = {}): Express {
   app.use('/api/auth', createAuthRouter(db, jwtSecret));
   app.use('/api/habits', requireAuth, createHabitsRouter(db, getToday));
   app.use('/api/stats', requireAuth, createStatsRouter(db, getToday));
+  app.use('/api/achievements', requireAuth, createAchievementsRouter(db, getToday));
+  app.use('/api/export', requireAuth, createExportRouter(db, getToday));
 
   app.use('/api', (_req, _res, next) => {
     next(new AppError(404, 'Эндпоинт не найден', 'NOT_FOUND'));

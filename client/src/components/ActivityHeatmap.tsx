@@ -4,11 +4,21 @@ import { formatRuDate, getShortMonthRu, parseISODate } from '../utils/dates';
 
 interface ActivityHeatmapProps {
   days: HeatmapDay[];
+  title?: string;
+  subtitle?: string;
+  ariaLabel?: string;
+  cellTestId?: string;
 }
 
 const WEEKDAY_ROWS = ['Пн', '', 'Ср', '', 'Пт', '', 'Вс'] as const;
 
-export function ActivityHeatmap({ days }: ActivityHeatmapProps) {
+export function ActivityHeatmap({
+  days,
+  title = 'Карта активности',
+  subtitle = 'Выполнение привычек за последние 12 недель',
+  ariaLabel = 'Карта активности за 12 недель',
+  cellTestId = 'heatmap-cell',
+}: ActivityHeatmapProps) {
   const [hovered, setHovered] = useState<HeatmapDay | null>(null);
 
   // Align into Mon..Sun week columns
@@ -55,11 +65,11 @@ export function ActivityHeatmap({ days }: ActivityHeatmapProps) {
   }, [days]);
 
   return (
-    <section className="panel" aria-label="Карта активности за 12 недель">
+    <section className="panel" aria-label={ariaLabel}>
       <div className="panel-header">
         <div>
-          <h3>Карта активности</h3>
-          <p className="panel-subtitle">Выполнение привычек за последние 12 недель</p>
+          <h3>{title}</h3>
+          <p className="panel-subtitle">{subtitle}</p>
         </div>
 
         <div className="heatmap-legend" aria-label="Легенда интенсивности">
@@ -97,7 +107,7 @@ export function ActivityHeatmap({ days }: ActivityHeatmapProps) {
                       <button
                         key={day.date}
                         type="button"
-                        data-testid="heatmap-cell"
+                        data-testid={cellTestId}
                         data-date={day.date}
                         data-level={day.level}
                         className={`heatmap-cell level-${day.level}`}

@@ -124,6 +124,35 @@ export interface StatsOverview {
   habitRankings: HabitRanking[];
 }
 
+export interface AchievementRow {
+  id: string;
+  user_id: string;
+  achievement_code: string;
+  unlocked_at: string;
+}
+
+export interface AchievementItem {
+  code: string;
+  title: string;
+  description: string;
+  icon: string;
+  unlocked: boolean;
+  unlockedAt: string | null;
+  progress: number;
+  target: number;
+  percentage: number;
+}
+
+export interface AchievementsResponse {
+  achievements: AchievementItem[];
+  summary: {
+    unlockedCount: number;
+    totalCount: number;
+    completionPercentage: number;
+  };
+  monthlyHeatmap: HeatmapDay[];
+}
+
 export class AppError extends Error {
   public readonly statusCode: number;
   public readonly code: string;
