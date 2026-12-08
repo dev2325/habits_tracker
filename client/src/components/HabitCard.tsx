@@ -1,6 +1,6 @@
 import { Check, Flame, Pencil, Trash2, Trophy } from 'lucide-react';
 import { CATEGORY_LABELS, type Habit } from '../types';
-import { formatRuDate, getCurrentWeekDays, getLocalToday } from '../utils/dates';
+import { formatRuDate, getLast7Days, getLocalToday } from '../utils/dates';
 import { HabitIcon } from './HabitIcon';
 
 interface HabitCardProps {
@@ -20,7 +20,7 @@ export function HabitCard({
   onEdit,
   onDelete,
 }: HabitCardProps) {
-  const weekDays = getCurrentWeekDays(today);
+  const recentDays = getLast7Days(today);
   const completedSet = new Set(habit.completedDates);
 
   return (
@@ -110,24 +110,19 @@ export function HabitCard({
         </div>
       </div>
 
-      <div className="week-strip" role="group" aria-label={`Текущая неделя для «${habit.title}»`}>
-        {weekDays.map((day) => {
+      <div className="week-strip" role="group" aria-label={`Последние 7 дней для «${habit.title}»`}>
+        {recentDays.map((day) => {
           const isDone = completedSet.has(day.date);
-          const statusLabel = day.isFuture
-            ? 'будущий день'
-            : isDone
-              ? 'выполнено'
-              : 'не выполнено';
           return (
             <button
               key={day.date}
               type="button"
-              disabled={busy || day.isFuture}
-              className={`day-chip ${isDone ? 'done' : ''} ${day.isToday ? 'today' : ''} ${day.isFuture ? 'future' : ''}`}
+              disabled={busy}
+              className={`day-chip ${isDone ? 'done' : ''} ${day.isToday ? 'today' : ''}`}
               onClick={() => onToggleDate(habit.id, day.date)}
               aria-pressed={isDone}
-              aria-label={`${habit.title}: ${formatRuDate(day.date)} — ${statusLabel}`}
-              title={`${formatRuDate(day.date)} (${statusLabel})`}
+              aria-label={`${habit.title}: ${formatRuDate(day.date)} — ${isDone ? 'выполнено' : 'не выполнено'}`}
+              title={`${formatRuDate(day.date)} (${isDone ? 'выполнено' : 'не отмечено'})`}
             >
               <span className="day-chip-weekday">{day.weekday}</span>
               <span className="day-chip-dot">

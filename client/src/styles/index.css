@@ -780,11 +780,6 @@ textarea {
   background: #f8fafc;
 }
 
-.day-chip.future {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
 .day-chip-weekday {
   font-size: 0.72rem;
   font-weight: 600;

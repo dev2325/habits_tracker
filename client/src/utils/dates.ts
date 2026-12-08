@@ -41,7 +41,6 @@ export interface RecentDayItem {
   weekday: string;
   dayNumber: number;
   isToday: boolean;
-  isFuture: boolean;
 }
 
 export function getLast7Days(today: string = getLocalToday()): RecentDayItem[] {
@@ -54,30 +53,6 @@ export function getLast7Days(today: string = getLocalToday()): RecentDayItem[] {
       weekday: SHORT_WEEKDAYS_RU[parsed.getDay()],
       dayNumber: parsed.getDate(),
       isToday: offset === 0,
-      isFuture: false,
-    });
-  }
-  return items;
-}
-
-/**
- * Returns the 7 days of the current calendar week (Monday .. Sunday).
- */
-export function getCurrentWeekDays(today: string = getLocalToday()): RecentDayItem[] {
-  const todayDate = parseISODate(today);
-  const offsetToMonday = todayDate.getDay() === 0 ? 6 : todayDate.getDay() - 1;
-  const monday = addLocalDays(today, -offsetToMonday);
-
-  const items: RecentDayItem[] = [];
-  for (let i = 0; i < 7; i += 1) {
-    const dateStr = addLocalDays(monday, i);
-    const parsed = parseISODate(dateStr);
-    items.push({
-      date: dateStr,
-      weekday: SHORT_WEEKDAYS_RU[parsed.getDay()],
-      dayNumber: parsed.getDate(),
-      isToday: dateStr === today,
-      isFuture: dateStr > today,
     });
   }
   return items;
