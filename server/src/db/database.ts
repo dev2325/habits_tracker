@@ -35,6 +35,7 @@ export function createDatabase(dbPath: string): DatabaseSync {
       color TEXT NOT NULL DEFAULT '#10b981',
       icon TEXT NOT NULL DEFAULT 'sparkles',
       target_days_per_week INTEGER NOT NULL DEFAULT 7,
+      archived_at TEXT DEFAULT NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -65,6 +66,11 @@ export function createDatabase(dbPath: string): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_habit_logs_user_date ON habit_logs(user_id, completed_date);
     CREATE INDEX IF NOT EXISTS idx_achievements_user_id ON achievements(user_id);
   `);
+
+  const habitColumns = db.prepare('PRAGMA table_info(habits)').all() as Array<{ name: string }>;
+  if (!habitColumns.some((col) => col.name === 'archived_at')) {
+    db.exec('ALTER TABLE habits ADD COLUMN archived_at TEXT DEFAULT NULL;');
+  }
 
   return db;
 }

@@ -1,4 +1,4 @@
-import { Check, Flame, Pencil, Trash2, Trophy } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, Flame, Pencil, Trash2, Trophy } from 'lucide-react';
 import { CATEGORY_LABELS, type Habit } from '../types';
 import { formatRuDate, getLast7Days, getLocalToday } from '../utils/dates';
 import { HabitIcon } from './HabitIcon';
@@ -10,6 +10,8 @@ interface HabitCardProps {
   onToggleDate: (habitId: string, date: string) => void;
   onEdit: (habit: Habit) => void;
   onDelete: (habit: Habit) => void;
+  onArchive?: (habit: Habit) => void;
+  onRestore?: (habit: Habit) => void;
 }
 
 export function HabitCard({
@@ -19,13 +21,23 @@ export function HabitCard({
   onToggleDate,
   onEdit,
   onDelete,
+  onArchive,
+  onRestore,
 }: HabitCardProps) {
   const recentDays = getLast7Days(today);
   const completedSet = new Set(habit.completedDates);
+  const isArchived = Boolean(habit.isArchived);
+  const cardClasses = [
+    'habit-card',
+    habit.completedToday ? 'is-completed' : '',
+    isArchived ? 'is-archived' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <article
-      className={`habit-card ${habit.completedToday ? 'is-completed' : ''}`}
+      className={cardClasses}
       style={{ '--habit-color': habit.color } as React.CSSProperties}
     >
       <div className="habit-card-accent" aria-hidden="true" />
@@ -36,7 +48,7 @@ export function HabitCard({
             type="button"
             className={`today-check-btn ${habit.completedToday ? 'checked' : ''}`}
             onClick={() => onToggleDate(habit.id, today)}
-            disabled={busy}
+            disabled={busy || isArchived}
             aria-pressed={habit.completedToday}
             aria-label={
               habit.completedToday
@@ -55,6 +67,7 @@ export function HabitCard({
             <div className="habit-title-row">
               <h3 className="habit-title">{habit.title}</h3>
               <span className="category-badge">{CATEGORY_LABELS[habit.category]}</span>
+              {isArchived && <span className="archived-badge">В архиве</span>}
             </div>
             {habit.description && <p className="habit-description">{habit.description}</p>}
           </div>
@@ -65,15 +78,42 @@ export function HabitCard({
             type="button"
             className="icon-btn"
             onClick={() => onEdit(habit)}
+            disabled={busy}
             aria-label={`Редактировать «${habit.title}»`}
             title="Редактировать"
           >
             <Pencil size={16} />
           </button>
+          {isArchived
+            ? onRestore && (
+                <button
+                  type="button"
+                  className="icon-btn icon-btn-restore"
+                  onClick={() => onRestore(habit)}
+                  disabled={busy}
+                  aria-label={`Восстановить «${habit.title}»`}
+                  title="Восстановить из архива"
+                >
+                  <ArchiveRestore size={16} />
+                </button>
+              )
+            : onArchive && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => onArchive(habit)}
+                  disabled={busy}
+                  aria-label={`Архивировать «${habit.title}»`}
+                  title="В архив"
+                >
+                  <Archive size={16} />
+                </button>
+              )}
           <button
             type="button"
             className="icon-btn icon-btn-danger"
             onClick={() => onDelete(habit)}
+            disabled={busy}
             aria-label={`Удалить «${habit.title}»`}
             title="Удалить"
           >
@@ -117,7 +157,7 @@ export function HabitCard({
             <button
               key={day.date}
               type="button"
-              disabled={busy}
+              disabled={busy || isArchived}
               className={`day-chip ${isDone ? 'done' : ''} ${day.isToday ? 'today' : ''}`}
               onClick={() => onToggleDate(habit.id, day.date)}
               aria-pressed={isDone}

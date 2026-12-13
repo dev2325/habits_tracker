@@ -1,4 +1,5 @@
 import {
+  Archive,
   BarChart3,
   CheckCircle2,
   ListChecks,
@@ -38,6 +39,7 @@ export function HabitsAppContent() {
   const [dataLoading, setDataLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyHabitIds, setBusyHabitIds] = useState<Set<string>>(new Set());
+  const [viewStatus, setViewStatus] = useState<'active' | 'archived'>('active');
   const [selectedCategory, setSelectedCategory] = useState<HabitCategory | 'all'>('all');
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -51,7 +53,7 @@ export function HabitsAppContent() {
     setError(null);
     try {
       const [fetchedHabits, fetchedStats, fetchedAchievements] = await Promise.all([
-        apiClient.getHabits(today),
+        apiClient.getHabits(today, 'all'),
         apiClient.getStatsOverview(today),
         Promise.resolve(apiClient.getAchievements?.(today)),
       ]);
@@ -88,6 +90,8 @@ export function HabitsAppContent() {
       setStats(null);
       setAchievementsData(null);
       setError(null);
+      setViewStatus('active');
+      setSelectedCategory('all');
     }
   }, [user, loadData]);
 
@@ -108,6 +112,7 @@ export function HabitsAppContent() {
     } else {
       const created = await apiClient.createHabit(input, today);
       setHabits((prev) => [created, ...prev]);
+      setViewStatus('active');
     }
     void refreshStats();
   };
@@ -144,19 +149,66 @@ export function HabitsAppContent() {
     }
   };
 
+  const handleArchiveHabit = async (habit: Habit) => {
+    const habitId = habit.id;
+    setBusyHabitIds((prev) => new Set(prev).add(habitId));
+    setError(null);
+    try {
+      const updated = await apiClient.archiveHabit(habitId, today);
+      setHabits((prev) => prev.map((h) => (h.id === habitId ? updated : h)));
+      void refreshStats();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось архивировать привычку');
+    } finally {
+      setBusyHabitIds((prev) => {
+        const next = new Set(prev);
+        next.delete(habitId);
+        return next;
+      });
+    }
+  };
+
+  const handleRestoreHabit = async (habit: Habit) => {
+    const habitId = habit.id;
+    setBusyHabitIds((prev) => new Set(prev).add(habitId));
+    setError(null);
+    try {
+      const updated = await apiClient.restoreHabit(habitId, today);
+      setHabits((prev) => prev.map((h) => (h.id === habitId ? updated : h)));
+      void refreshStats();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось восстановить привычку');
+    } finally {
+      setBusyHabitIds((prev) => {
+        const next = new Set(prev);
+        next.delete(habitId);
+        return next;
+      });
+    }
+  };
+
+  const handleChangeViewStatus = (nextStatus: 'active' | 'archived') => {
+    setViewStatus(nextStatus);
+    setSelectedCategory('all');
+  };
+
+  const activeHabits = useMemo(() => habits.filter((h) => !h.isArchived), [habits]);
+  const archivedHabits = useMemo(() => habits.filter((h) => Boolean(h.isArchived)), [habits]);
+  const statusHabits = viewStatus === 'active' ? activeHabits : archivedHabits;
+
   const filteredHabits = useMemo(() => {
     if (selectedCategory === 'all') {
-      return habits;
+      return statusHabits;
     }
-    return habits.filter((h) => h.category === selectedCategory);
-  }, [habits, selectedCategory]);
+    return statusHabits.filter((h) => h.category === selectedCategory);
+  }, [statusHabits, selectedCategory]);
 
   const completedTodayCount = useMemo(
-    () => habits.filter((h) => h.completedToday).length,
-    [habits],
+    () => activeHabits.filter((h) => h.completedToday).length,
+    [activeHabits],
   );
   const todayPercent =
-    habits.length > 0 ? Math.round((completedTodayCount / habits.length) * 100) : 0;
+    activeHabits.length > 0 ? Math.round((completedTodayCount / activeHabits.length) * 100) : 0;
 
   if (authLoading) {
     return (
@@ -257,13 +309,15 @@ export function HabitsAppContent() {
                 <h2>
                   {habits.length === 0
                     ? 'Начните формировать полезные привычки'
-                    : completedTodayCount === habits.length
-                      ? 'Все привычки на сегодня выполнены!'
-                      : `Выполнено сегодня: ${completedTodayCount} из ${habits.length}`}
+                    : activeHabits.length === 0
+                      ? 'Все привычки находятся в архиве'
+                      : completedTodayCount === activeHabits.length
+                        ? 'Все привычки на сегодня выполнены!'
+                        : `Выполнено сегодня: ${completedTodayCount} из ${activeHabits.length}`}
                 </h2>
               </div>
 
-              {habits.length > 0 && (
+              {activeHabits.length > 0 && (
                 <div className="today-banner-progress">
                   <div className="today-pct-row">
                     <span>Дневной прогресс</span>
@@ -277,25 +331,48 @@ export function HabitsAppContent() {
             </section>
 
             {habits.length > 0 && (
-              <div className="category-filters" role="group" aria-label="Фильтр по категориям">
-                <button
-                  type="button"
-                  className={`filter-pill ${selectedCategory === 'all' ? 'active' : ''}`}
-                  onClick={() => setSelectedCategory('all')}
-                >
-                  Все ({habits.length})
-                </button>
-                {CATEGORY_ORDER.filter((cat) => habits.some((h) => h.category === cat)).map(
-                  (cat) => (
+              <div className="habits-toolbar">
+                <div className="status-switcher" role="group" aria-label="Статус привычек">
+                  <button
+                    type="button"
+                    className={`status-tab ${viewStatus === 'active' ? 'active' : ''}`}
+                    aria-pressed={viewStatus === 'active'}
+                    onClick={() => handleChangeViewStatus('active')}
+                  >
+                    Активные ({activeHabits.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`status-tab ${viewStatus === 'archived' ? 'active' : ''}`}
+                    aria-pressed={viewStatus === 'archived'}
+                    onClick={() => handleChangeViewStatus('archived')}
+                  >
+                    Архив ({archivedHabits.length})
+                  </button>
+                </div>
+
+                {statusHabits.length > 0 && (
+                  <div className="category-filters" role="group" aria-label="Фильтр по категориям">
                     <button
-                      key={cat}
                       type="button"
-                      className={`filter-pill ${selectedCategory === cat ? 'active' : ''}`}
-                      onClick={() => setSelectedCategory(cat)}
+                      className={`filter-pill ${selectedCategory === 'all' ? 'active' : ''}`}
+                      onClick={() => setSelectedCategory('all')}
                     >
-                      {CATEGORY_LABELS[cat]}
+                      Все ({statusHabits.length})
                     </button>
-                  ),
+                    {CATEGORY_ORDER.filter((cat) =>
+                      statusHabits.some((h) => h.category === cat),
+                    ).map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={`filter-pill ${selectedCategory === cat ? 'active' : ''}`}
+                        onClick={() => setSelectedCategory(cat)}
+                      >
+                        {CATEGORY_LABELS[cat]}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
             )}
@@ -319,6 +396,41 @@ export function HabitsAppContent() {
                   Создать первую привычку
                 </button>
               </div>
+            ) : viewStatus === 'archived' && archivedHabits.length === 0 ? (
+              <div className="empty-state">
+                <div className="empty-icon empty-icon-muted">
+                  <Archive size={30} />
+                </div>
+                <h3>Архив пуст</h3>
+                <p>
+                  Перенесите сюда привычки, которые хотите поставить на паузу — вся история их
+                  отметок и достижений сохранится.
+                </p>
+              </div>
+            ) : viewStatus === 'active' && activeHabits.length === 0 ? (
+              <div className="empty-state">
+                <div className="empty-icon empty-icon-muted">
+                  <Archive size={30} />
+                </div>
+                <h3>Все активные привычки в архиве</h3>
+                <p>
+                  Вы можете восстановить любую привычку из архива без потери истории или создать
+                  новую.
+                </p>
+                <div className="empty-state-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => handleChangeViewStatus('archived')}
+                  >
+                    Перейти в архив ({archivedHabits.length})
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={handleOpenCreate}>
+                    <Plus size={17} />
+                    Создать привычку
+                  </button>
+                </div>
+              </div>
             ) : filteredHabits.length === 0 ? (
               <div className="empty-state">
                 <h3>В этой категории пока пусто</h3>
@@ -341,6 +453,8 @@ export function HabitsAppContent() {
                     onToggleDate={handleToggleDate}
                     onEdit={handleOpenEdit}
                     onDelete={setDeletingHabit}
+                    onArchive={handleArchiveHabit}
+                    onRestore={handleRestoreHabit}
                   />
                 ))}
               </div>

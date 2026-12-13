@@ -163,12 +163,14 @@ export function getUserAchievements(
   const habits = db
     .prepare(
       `SELECT id, user_id, title, description, category, color, icon,
-              target_days_per_week, created_at, updated_at
+              target_days_per_week, archived_at, created_at, updated_at
        FROM habits
        WHERE user_id = ?
        ORDER BY created_at DESC`,
     )
     .all(userId) as unknown as HabitRow[];
+
+  const activeHabits = habits.filter((h) => !h.archived_at);
 
   const logs = db
     .prepare(
@@ -213,7 +215,7 @@ export function getUserAchievements(
     habitsCount: habits.length,
     totalCheckins: validLogDates.length,
     maxBestStreak,
-    perfectWeekScore: calculatePerfectWeekScore(habits, datesByHabit, validLogDates, today),
+    perfectWeekScore: calculatePerfectWeekScore(activeHabits, datesByHabit, validLogDates, today),
   };
 
   const savedRows = db
@@ -289,6 +291,8 @@ export function getUserAchievements(
   const completionPercentage =
     totalCount > 0 ? Math.round((unlockedCount / totalCount) * 100) : 0;
 
+  const heatmapDenom = activeHabits.length > 0 ? activeHabits.length : habits.length;
+
   return {
     achievements,
     summary: {
@@ -296,6 +300,6 @@ export function getUserAchievements(
       totalCount,
       completionPercentage,
     },
-    monthlyHeatmap: buildHeatmap(habits.length, logsByDate, today, 30),
+    monthlyHeatmap: buildHeatmap(heatmapDenom, logsByDate, today, 30),
   };
 }

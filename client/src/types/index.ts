@@ -28,6 +28,8 @@ export interface Habit {
   color: string;
   icon: string;
   targetDaysPerWeek: number;
+  isArchived?: boolean;
+  archivedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   currentStreak: number;

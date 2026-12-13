@@ -63,4 +63,74 @@ describe('HabitCard', () => {
     await user.click(screen.getByRole('button', { name: 'Удалить «Медитация»' }));
     expect(onDelete).toHaveBeenCalledWith(HABIT);
   });
+
+  it('renders archive button for active habit and calls onArchive', async () => {
+    const user = userEvent.setup();
+    const onArchive = vi.fn();
+
+    render(
+      <HabitCard
+        habit={HABIT}
+        today={TODAY}
+        onToggleDate={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={onArchive}
+      />,
+    );
+
+    expect(screen.queryByText('В архиве')).not.toBeInTheDocument();
+
+    const archiveBtn = screen.getByRole('button', { name: 'Архивировать «Медитация»' });
+    await user.click(archiveBtn);
+    expect(onArchive).toHaveBeenCalledWith(HABIT);
+  });
+
+  it('renders archived badge, disables check-in and 7-day buttons, and calls onRestore', async () => {
+    const user = userEvent.setup();
+    const onToggleDate = vi.fn();
+    const onRestore = vi.fn();
+    const archivedHabit: Habit = {
+      ...HABIT,
+      isArchived: true,
+      archivedAt: '2026-12-08T10:00:00.000Z',
+    };
+
+    const { container } = render(
+      <HabitCard
+        habit={archivedHabit}
+        today={TODAY}
+        onToggleDate={onToggleDate}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onRestore={onRestore}
+      />,
+    );
+
+    expect(container.querySelector('.habit-card')).toHaveClass('is-archived');
+    expect(screen.getByText('В архиве')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Архивировать «Медитация»' }),
+    ).not.toBeInTheDocument();
+
+    // Today check-in button is disabled
+    const todayBtn = screen.getByRole('button', { name: 'Отметить сегодня «Медитация»' });
+    expect(todayBtn).toBeDisabled();
+
+    // All 7 day buttons in week-strip are disabled
+    const weekStrip = screen.getByRole('group', { name: 'Последние 7 дней для «Медитация»' });
+    const dayButtons = weekStrip.querySelectorAll('button');
+    expect(dayButtons).toHaveLength(7);
+    dayButtons.forEach((btn) => {
+      expect(btn).toBeDisabled();
+    });
+
+    // Restore button is enabled and triggers onRestore
+    const restoreBtn = screen.getByRole('button', { name: 'Восстановить «Медитация»' });
+    expect(restoreBtn).toBeEnabled();
+    await user.click(restoreBtn);
+    expect(onRestore).toHaveBeenCalledWith(archivedHabit);
+    expect(onToggleDate).not.toHaveBeenCalled();
+  });
 });

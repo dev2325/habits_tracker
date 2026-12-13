@@ -39,12 +39,14 @@ export function createStatsRouter(
       const habits = db
         .prepare(
           `SELECT id, user_id, title, description, category, color, icon,
-                  target_days_per_week, created_at, updated_at
+                  target_days_per_week, archived_at, created_at, updated_at
            FROM habits
            WHERE user_id = ?
            ORDER BY created_at DESC`,
         )
         .all(userId) as unknown as HabitRow[];
+
+      const activeHabits = habits.filter((h) => !h.archived_at);
 
       const logs = db
         .prepare(
@@ -71,12 +73,20 @@ export function createStatsRouter(
         }
       }
 
-      const totalHabits = habits.length;
-      let completedToday = 0;
       let bestStreakOverall = 0;
+      for (const habit of habits) {
+        const dates = datesByHabit.get(habit.id) ?? [];
+        const bestStreak = calculateBestStreak(dates);
+        if (bestStreak > bestStreakOverall) {
+          bestStreakOverall = bestStreak;
+        }
+      }
+
+      const totalHabits = activeHabits.length;
+      let completedToday = 0;
       let weeklyPercentageSum = 0;
 
-      const habitRankings: HabitRanking[] = habits.map((habit) => {
+      const habitRankings: HabitRanking[] = activeHabits.map((habit) => {
         const dates = datesByHabit.get(habit.id) ?? [];
         const currentStreak = calculateCurrentStreak(dates, today);
         const bestStreak = calculateBestStreak(dates);
@@ -90,9 +100,6 @@ export function createStatsRouter(
 
         if (dates.includes(today)) {
           completedToday += 1;
-        }
-        if (bestStreak > bestStreakOverall) {
-          bestStreakOverall = bestStreak;
         }
         weeklyPercentageSum += weekly.percentage;
 
@@ -118,6 +125,7 @@ export function createStatsRouter(
 
       const todayRate = totalHabits > 0 ? Math.round((completedToday / totalHabits) * 100) : 0;
       const weeklyRate = totalHabits > 0 ? Math.round(weeklyPercentageSum / totalHabits) : 0;
+      const historyDenom = activeHabits.length > 0 ? activeHabits.length : habits.length;
 
       const overview: StatsOverview = {
         kpi: {
@@ -128,9 +136,9 @@ export function createStatsRouter(
           bestStreak: bestStreakOverall,
           totalCompletions: logs.length,
         },
-        heatmap: buildHeatmap(totalHabits, logsByDate, today, 84),
-        weekdayBreakdown: buildWeekdayStats(logs, totalHabits, today, 84),
-        categoryBreakdown: buildCategoryStats(habits, datesByHabit, today, 30),
+        heatmap: buildHeatmap(historyDenom, logsByDate, today, 84),
+        weekdayBreakdown: buildWeekdayStats(logs, historyDenom, today, 84),
+        categoryBreakdown: buildCategoryStats(activeHabits, datesByHabit, today, 30),
         habitRankings,
       };
 

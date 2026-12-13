@@ -39,6 +39,7 @@ export interface HabitRow {
   color: string;
   icon: string;
   target_days_per_week: number;
+  archived_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -66,6 +67,8 @@ export interface HabitWithStats {
   color: string;
   icon: string;
   targetDaysPerWeek: number;
+  isArchived: boolean;
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
   currentStreak: number;

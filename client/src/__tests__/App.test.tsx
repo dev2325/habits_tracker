@@ -18,6 +18,8 @@ vi.mock('../api/client', async () => {
       createHabit: vi.fn(),
       updateHabit: vi.fn(),
       deleteHabit: vi.fn(),
+      archiveHabit: vi.fn(),
+      restoreHabit: vi.fn(),
       toggleHabit: vi.fn(),
       getStatsOverview: vi.fn(),
       getAchievements: vi.fn(),
@@ -208,5 +210,120 @@ describe('App — authenticated user flow', () => {
     // Log out -> returns to AuthForm
     await user.click(screen.getByRole('button', { name: 'Выйти из аккаунта' }));
     expect(screen.getByRole('button', { name: 'Войти в аккаунт' })).toBeInTheDocument();
+  });
+
+  it('archives a habit, switches to Archive (1), restores back to Active (1), and recalculates daily banner', async () => {
+    const user = userEvent.setup();
+
+    const activeHabit = makeHabit({
+      id: 'h-1',
+      title: 'Утренняя зарядка',
+      completedToday: false,
+      isArchived: false,
+      archivedAt: null,
+    });
+    const archivedHabit = makeHabit({
+      id: 'h-1',
+      title: 'Утренняя зарядка',
+      completedToday: false,
+      isArchived: true,
+      archivedAt: '2026-12-08T12:00:00.000Z',
+    });
+
+    vi.mocked(apiClient.getHabits).mockResolvedValue([activeHabit]);
+    vi.mocked(apiClient.archiveHabit).mockResolvedValue(archivedHabit);
+    vi.mocked(apiClient.restoreHabit).mockResolvedValue(activeHabit);
+
+    render(<App />);
+
+    expect(await screen.findByText('Утренняя зарядка')).toBeInTheDocument();
+    expect(screen.getByText('Выполнено сегодня: 0 из 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Активные (1)' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Архив (0)' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+
+    // Archive the habit
+    await user.click(screen.getByRole('button', { name: 'Архивировать «Утренняя зарядка»' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Все привычки находятся в архиве')).toBeInTheDocument();
+    });
+    expect(apiClient.archiveHabit).toHaveBeenCalledWith('h-1', today);
+    expect(screen.queryByText('Дневной прогресс')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Активные (0)' })).toBeInTheDocument();
+
+    // Switch to Archive (1)
+    const archiveTabBtn = screen.getByRole('button', { name: 'Архив (1)' });
+    await user.click(archiveTabBtn);
+    expect(archiveTabBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Утренняя зарядка')).toBeInTheDocument();
+    expect(screen.getByText('В архиве')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Отметить сегодня «Утренняя зарядка»' }),
+    ).toBeDisabled();
+
+    // Restore habit back to Active (1)
+    await user.click(screen.getByRole('button', { name: 'Восстановить «Утренняя зарядка»' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Архив пуст')).toBeInTheDocument();
+    });
+    expect(apiClient.restoreHabit).toHaveBeenCalledWith('h-1', today);
+    expect(screen.getByText('Выполнено сегодня: 0 из 1')).toBeInTheDocument();
+
+    // Switch back to Active (1)
+    const activeTabBtn = screen.getByRole('button', { name: 'Активные (1)' });
+    await user.click(activeTabBtn);
+    expect(activeTabBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Утренняя зарядка')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Отметить сегодня «Утренняя зарядка»' }),
+    ).toBeEnabled();
+  });
+
+  it('recalculates daily progress strictly from active habits when one of multiple habits is archived', async () => {
+    const user = userEvent.setup();
+
+    const completedHabit = makeHabit({
+      id: 'h-done',
+      title: 'Вода 2 литра',
+      category: 'health',
+      completedToday: true,
+      isArchived: false,
+    });
+    const pendingHabit = makeHabit({
+      id: 'h-pending',
+      title: 'Вечерняя пробежка',
+      category: 'sport',
+      completedToday: false,
+      isArchived: false,
+    });
+
+    vi.mocked(apiClient.getHabits).mockResolvedValue([completedHabit, pendingHabit]);
+    vi.mocked(apiClient.archiveHabit).mockResolvedValue({
+      ...pendingHabit,
+      isArchived: true,
+      archivedAt: '2026-12-08T18:00:00.000Z',
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText('Вечерняя пробежка')).toBeInTheDocument();
+    expect(screen.getByText('Выполнено сегодня: 1 из 2')).toBeInTheDocument();
+    expect(screen.getByText('50%')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Архивировать «Вечерняя пробежка»' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Все привычки на сегодня выполнены!')).toBeInTheDocument();
+    });
+    expect(screen.getByText('100%')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Активные (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Архив (1)' })).toBeInTheDocument();
   });
 });

@@ -110,11 +110,34 @@ export const apiClient = {
     return request<{ user: User }>('/api/auth/me', {}, { skipAuthHandling: true });
   },
 
-  async getHabits(today: string = getLocalToday()) {
+  async getHabits(
+    today: string = getLocalToday(),
+    status: 'active' | 'archived' | 'all' = 'all',
+  ) {
     const res = await request<{ habits: Habit[] }>(
-      `/api/habits?today=${encodeURIComponent(today)}`,
+      `/api/habits?today=${encodeURIComponent(today)}&status=${encodeURIComponent(status)}`,
     );
     return res.habits;
+  },
+
+  async archiveHabit(id: string, today: string = getLocalToday()) {
+    const res = await request<{ habit: Habit }>(
+      `/api/habits/${encodeURIComponent(id)}/archive?today=${encodeURIComponent(today)}`,
+      {
+        method: 'PATCH',
+      },
+    );
+    return res.habit;
+  },
+
+  async restoreHabit(id: string, today: string = getLocalToday()) {
+    const res = await request<{ habit: Habit }>(
+      `/api/habits/${encodeURIComponent(id)}/restore?today=${encodeURIComponent(today)}`,
+      {
+        method: 'PATCH',
+      },
+    );
+    return res.habit;
   },
 
   async createHabit(input: HabitInput, today: string = getLocalToday()) {

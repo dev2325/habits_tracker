@@ -56,6 +56,7 @@ erDiagram
         text color
         text icon
         integer target_days_per_week
+        text archived_at
         text created_at
         text updated_at
     }
@@ -113,7 +114,7 @@ erDiagram
 #### `server/src/db/database.ts`
 - Фабрика `createDatabase(dbPath: string)` на базе `DatabaseSync` из `node:sqlite`.
 - Автоматическое включение `PRAGMA foreign_keys = ON` и `PRAGMA journal_mode = WAL` (для файловой БД).
-- Инициализация таблиц `users`, `habits`, `habit_logs`, `achievements` и индексов (`idx_habits_user_id`, `idx_habit_logs_habit_date`, `idx_habit_logs_user_date`, `idx_achievements_user_id`) при старте.
+- Инициализация таблиц `users`, `habits` (включая `archived_at` для архивации без потери истории и идемпотентную миграцию `ALTER TABLE` для существующих файлов БД), `habit_logs`, `achievements` и индексов (`idx_habits_user_id`, `idx_habit_logs_habit_date`, `idx_habit_logs_user_date`, `idx_achievements_user_id`) при старте.
 
 #### `server/src/services/streakService.ts`
 Чистые функции расчёта метрик (работают с датами формата `YYYY-MM-DD` через `Date.UTC` без ошибок часовых поясов и перехода на летнее время):
@@ -138,11 +139,12 @@ erDiagram
 - `GET /api/auth/me` — профиль текущего пользователя.
 
 #### `server/src/routes/habits.ts`
-- `GET /api/habits` — список привычек пользователя со стриками, недельным прогрессом и отметками за последние 7/84 дней.
+- `GET /api/habits` — список привычек пользователя со стриками, недельным прогрессом и отметками за последние 7/84 дней, с поддержкой фильтра `?status=active|archived|all` (по умолчанию `active`).
 - `POST /api/habits` — создание привычки (`title`, `description`, `category`, `color`, `icon`, `targetDaysPerWeek` 1..7).
 - `PATCH /api/habits/:id` — редактирование привычки (только владельцем).
+- `PATCH /api/habits/:id/archive` и `PATCH /api/habits/:id/restore` — перенос привычки в архив и восстановление без удаления истории отметок.
 - `DELETE /api/habits/:id` — удаление привычки и каскадное удаление её отметок.
-- `POST /api/habits/:id/toggle` — переключение отметки за дату `YYYY-MM-DD` (по умолчанию сегодня; запрет отметок на будущие даты `400 FUTURE_DATE`).
+- `POST /api/habits/:id/toggle` — переключение отметки за дату `YYYY-MM-DD` (по умолчанию сегодня; запрет отметок на будущие даты `400 FUTURE_DATE` и на архивные привычки `400 HABIT_ARCHIVED`).
 
 #### `server/src/routes/stats.ts`
 - `GET /api/stats/overview` — сводная статистика:
@@ -185,7 +187,7 @@ erDiagram
 - Экран входа и регистрации с переключением вкладок, клиентской валидацией и понятным отображением ошибок сервера.
 
 #### `client/src/components/HabitCard.tsx` & `client/src/components/HabitModal.tsx`
-- **Карточка привычки**: цветной акцент, иконка, категория, кнопка быстрого чек-ина на сегодня, интерактивная **7-дневная полоса** (можно отметить/снять любой из последних 7 дней), индикатор прогресса цели на неделю (`3 / 5 дн.`), бейджи текущего и лучшего стрика, кнопки редактирования и удаления.
+- **Карточка привычки**: цветной акцент, иконка, категория, статус «В архиве», кнопка быстрого чек-ина на сегодня, интерактивная **7-дневная полоса** (можно отметить/снять любой из последних 7 дней; заблокирована для архивных привычек), индикатор прогресса цели на неделю (`3 / 5 дн.`), бейджи текущего и лучшего стрика, кнопки редактирования, архивации/восстановления и удаления.
 - **Модальное окно создания/редактирования**: название, описание, выбор категории (Здоровье, Спорт, Обучение, Работа, Осознанность, Другое), выбор цвета, выбор иконки, селектор цели дней в неделю (1–7).
 
 #### `client/src/components/ActivityHeatmap.tsx`

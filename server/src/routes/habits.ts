@@ -71,6 +71,15 @@ const toggleSchema = z.object({
   date: z.string().optional(),
 });
 
+const habitStatusSchema = z.enum(['active', 'archived', 'all'], {
+  errorMap: () => ({
+    message: 'Некорректный параметр status (допустимые значения: active, archived, all)',
+  }),
+});
+
+const HABIT_SELECT_COLUMNS = `id, user_id, title, description, category, color, icon,
+  target_days_per_week, archived_at, created_at, updated_at`;
+
 export function buildHabitWithStats(
   row: HabitRow,
   allDates: string[],
@@ -90,6 +99,8 @@ export function buildHabitWithStats(
     color: row.color,
     icon: row.icon,
     targetDaysPerWeek: row.target_days_per_week,
+    isArchived: Boolean(row.archived_at),
+    archivedAt: row.archived_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     currentStreak: calculateCurrentStreak(allDates, today),
@@ -152,17 +163,31 @@ export function createHabitsRouter(
     return getToday();
   };
 
+  const resolveHabitStatus = (rawStatus: unknown): 'active' | 'archived' | 'all' => {
+    if (rawStatus === undefined || (typeof rawStatus === 'string' && rawStatus.trim().length === 0)) {
+      return 'active';
+    }
+    return habitStatusSchema.parse(rawStatus);
+  };
+
   router.get('/', (req, res, next) => {
     try {
       const userId = req.user!.id;
       const today = resolveReferenceToday(req.query.today);
+      const status = resolveHabitStatus(req.query.status);
+
+      const whereClause =
+        status === 'active'
+          ? 'WHERE user_id = ? AND archived_at IS NULL'
+          : status === 'archived'
+            ? 'WHERE user_id = ? AND archived_at IS NOT NULL'
+            : 'WHERE user_id = ?';
 
       const habits = db
         .prepare(
-          `SELECT id, user_id, title, description, category, color, icon,
-                  target_days_per_week, created_at, updated_at
+          `SELECT ${HABIT_SELECT_COLUMNS}
            FROM habits
-           WHERE user_id = ?
+           ${whereClause}
            ORDER BY created_at DESC`,
         )
         .all(userId) as unknown as HabitRow[];
@@ -207,13 +232,95 @@ export function createHabitsRouter(
 
       const created = db
         .prepare(
-          `SELECT id, user_id, title, description, category, color, icon,
-                  target_days_per_week, created_at, updated_at
+          `SELECT ${HABIT_SELECT_COLUMNS}
            FROM habits WHERE id = ?`,
         )
         .get(id) as unknown as HabitRow;
 
       res.status(201).json({ habit: buildHabitWithStats(created, [], today) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch('/:id/archive', (req, res, next) => {
+    try {
+      const userId = req.user!.id;
+      const habitId = String(req.params.id);
+      const today = resolveReferenceToday(req.query.today);
+
+      const existing = db
+        .prepare(
+          `SELECT ${HABIT_SELECT_COLUMNS}
+           FROM habits
+           WHERE id = ? AND user_id = ?`,
+        )
+        .get(habitId, userId) as unknown as HabitRow | undefined;
+
+      if (!existing) {
+        throw new AppError(404, 'Привычка не найдена', 'HABIT_NOT_FOUND');
+      }
+
+      let targetRow = existing;
+      if (existing.archived_at === null) {
+        const nowIso = new Date().toISOString();
+        db.prepare(
+          `UPDATE habits
+           SET archived_at = ?, updated_at = ?
+           WHERE id = ? AND user_id = ?`,
+        ).run(nowIso, nowIso, habitId, userId);
+
+        targetRow = db
+          .prepare(
+            `SELECT ${HABIT_SELECT_COLUMNS}
+             FROM habits
+             WHERE id = ? AND user_id = ?`,
+          )
+          .get(habitId, userId) as unknown as HabitRow;
+      }
+
+      const dates = getSingleHabitDates(db, habitId);
+      res.json({ habit: buildHabitWithStats(targetRow, dates, today) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch('/:id/restore', (req, res, next) => {
+    try {
+      const userId = req.user!.id;
+      const habitId = String(req.params.id);
+      const today = resolveReferenceToday(req.query.today);
+
+      const existing = db
+        .prepare(
+          `SELECT ${HABIT_SELECT_COLUMNS}
+           FROM habits
+           WHERE id = ? AND user_id = ?`,
+        )
+        .get(habitId, userId) as unknown as HabitRow | undefined;
+
+      if (!existing) {
+        throw new AppError(404, 'Привычка не найдена', 'HABIT_NOT_FOUND');
+      }
+
+      const nowIso = new Date().toISOString();
+      db.prepare(
+        `UPDATE habits
+         SET archived_at = NULL, updated_at = ?
+         WHERE id = ? AND user_id = ?`,
+      ).run(nowIso, habitId, userId);
+
+      const updatedRow = db
+        .prepare(
+          `SELECT ${HABIT_SELECT_COLUMNS}
+           FROM habits
+           WHERE id = ? AND user_id = ?`,
+        )
+        .get(habitId, userId) as unknown as HabitRow;
+
+      const dates = getSingleHabitDates(db, habitId);
+      res.json({ habit: buildHabitWithStats(updatedRow, dates, today) });
     } catch (err) {
       next(err);
     }
@@ -228,8 +335,7 @@ export function createHabitsRouter(
 
       const existing = db
         .prepare(
-          `SELECT id, user_id, title, description, category, color, icon,
-                  target_days_per_week, created_at, updated_at
+          `SELECT ${HABIT_SELECT_COLUMNS}
            FROM habits
            WHERE id = ? AND user_id = ?`,
         )
@@ -266,8 +372,7 @@ export function createHabitsRouter(
 
       const updatedRow = db
         .prepare(
-          `SELECT id, user_id, title, description, category, color, icon,
-                  target_days_per_week, created_at, updated_at
+          `SELECT ${HABIT_SELECT_COLUMNS}
            FROM habits
            WHERE id = ? AND user_id = ?`,
         )
@@ -307,6 +412,26 @@ export function createHabitsRouter(
       const parsed = toggleSchema.parse(req.body ?? {});
       const targetDate = parsed.date ?? today;
 
+      const habit = db
+        .prepare(
+          `SELECT ${HABIT_SELECT_COLUMNS}
+           FROM habits
+           WHERE id = ? AND user_id = ?`,
+        )
+        .get(habitId, userId) as unknown as HabitRow | undefined;
+
+      if (!habit) {
+        throw new AppError(404, 'Привычка не найдена', 'HABIT_NOT_FOUND');
+      }
+
+      if (habit.archived_at !== null) {
+        throw new AppError(
+          400,
+          'Нельзя отмечать выполнение архивной привычки',
+          'HABIT_ARCHIVED',
+        );
+      }
+
       if (!isValidDateString(targetDate)) {
         throw new AppError(
           400,
@@ -317,19 +442,6 @@ export function createHabitsRouter(
 
       if (targetDate > today) {
         throw new AppError(400, 'Нельзя отмечать привычки на будущие даты', 'FUTURE_DATE');
-      }
-
-      const habit = db
-        .prepare(
-          `SELECT id, user_id, title, description, category, color, icon,
-                  target_days_per_week, created_at, updated_at
-           FROM habits
-           WHERE id = ? AND user_id = ?`,
-        )
-        .get(habitId, userId) as unknown as HabitRow | undefined;
-
-      if (!habit) {
-        throw new AppError(404, 'Привычка не найдена', 'HABIT_NOT_FOUND');
       }
 
       const existingLog = db
