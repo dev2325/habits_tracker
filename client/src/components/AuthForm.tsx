@@ -37,7 +37,12 @@ export function AuthForm({ onLogin, onRegister }: AuthFormProps) {
       return;
     }
 
-    if (password.length < 6) {
+    if (mode === 'login' && password.length < 1) {
+      setError('Введите пароль');
+      return;
+    }
+
+    if (mode === 'register' && password.length < 6) {
       setError('Пароль должен содержать минимум 6 символов');
       return;
     }
@@ -129,7 +134,7 @@ export function AuthForm({ onLogin, onRegister }: AuthFormProps) {
               id="auth-password"
               type="password"
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              placeholder="Минимум 6 символов"
+              placeholder={mode === 'login' ? 'Введите пароль' : 'Минимум 6 символов'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               disabled={submitting}

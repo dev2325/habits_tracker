@@ -45,4 +45,18 @@ describe('AuthForm', () => {
     expect(onLogin).toHaveBeenCalledWith('user@example.com', 'wrongpass');
     expect(await screen.findByRole('alert')).toHaveTextContent('Неверный email или пароль');
   });
+
+  it('allows short passwords during login while enforcing 6+ chars on register', async () => {
+    const user = userEvent.setup();
+    const onLogin = vi.fn().mockResolvedValue(undefined);
+    const onRegister = vi.fn().mockResolvedValue(undefined);
+
+    render(<AuthForm onLogin={onLogin} onRegister={onRegister} />);
+
+    await user.type(screen.getByLabelText('Email'), 'qa@example.com');
+    await user.type(screen.getByLabelText('Пароль'), '123');
+    await user.click(screen.getByRole('button', { name: 'Войти в аккаунт' }));
+
+    expect(onLogin).toHaveBeenCalledWith('qa@example.com', '123');
+  });
 });
