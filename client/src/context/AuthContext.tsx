@@ -9,11 +9,12 @@ import {
 } from 'react';
 import {
   apiClient,
-  getStoredToken,
   isAbortError,
-  setStoredToken,
+  setAccessToken,
   setUnauthorizedHandler,
 } from '../api/client';
+import { EmailConfirmationRequiredError, mapAuthError } from '../api/authErrors';
+import { supabase } from '../api/supabase';
 import type { User } from '../types';
 
 export interface AuthContextValue {
@@ -29,15 +30,22 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(() => getStoredToken());
-  const [loading, setLoading] = useState<boolean>(() => Boolean(getStoredToken()));
+  const [token, setToken] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
 
-  const logout = useCallback(() => {
-    setStoredToken(null);
+  const clearSession = useCallback(() => {
+    setAccessToken(null);
     setToken(null);
     setUser(null);
     setLoading(false);
   }, []);
+
+  const logout = useCallback(() => {
+    clearSession();
+    supabase.auth.signOut().catch(() => {
+      // Локальная сессия уже сброшена; сетевые ошибки выхода не критичны.
+    });
+  }, [clearSession]);
 
   useEffect(() => {
     setUnauthorizedHandler(logout);
@@ -45,35 +53,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [logout]);
 
   useEffect(() => {
-    const stored = getStoredToken();
-    if (!stored) {
-      setLoading(false);
-      return;
-    }
-
     const controller = new AbortController();
     let cancelled = false;
+    const isStale = () => cancelled || controller.signal.aborted;
 
-    apiClient
-      .me({ signal: controller.signal })
-      .then((res) => {
-        if (!cancelled && !controller.signal.aborted && getStoredToken() === stored) {
-          setUser(res.user);
-          setToken(stored);
+    // Автообновление токена и выход из другой вкладки приходят через onAuthStateChange.
+    // Внутри колбэка не вызываем методы supabase.auth (риск взаимоблокировки).
+    const { data: subscription } = supabase.auth.onAuthStateChange((event, session) => {
+      if (cancelled) return;
+      if (event === 'SIGNED_OUT' || !session) {
+        if (event === 'SIGNED_OUT') {
+          clearSession();
         }
-      })
-      .catch((err) => {
-        if (cancelled || controller.signal.aborted || isAbortError(err)) {
+        return;
+      }
+      setAccessToken(session.access_token);
+      setToken(session.access_token);
+    });
+
+    supabase.auth
+      .getSession()
+      .then(async ({ data }) => {
+        if (isStale()) return;
+        const session = data.session;
+        if (!session) {
+          setLoading(false);
           return;
         }
-        if (getStoredToken() === stored) {
-          setStoredToken(null);
-          setToken(null);
-          setUser(null);
+        setAccessToken(session.access_token);
+        try {
+          const res = await apiClient.me({ signal: controller.signal });
+          if (isStale()) return;
+          setToken(session.access_token);
+          setUser(res.user);
+        } catch (err) {
+          if (isStale() || isAbortError(err)) return;
+          clearSession();
+          supabase.auth.signOut().catch(() => {});
+          return;
         }
+        setLoading(false);
       })
-      .finally(() => {
-        if (!cancelled && !controller.signal.aborted) {
+      .catch(() => {
+        if (!isStale()) {
           setLoading(false);
         }
       });
@@ -81,22 +103,61 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
       controller.abort();
+      subscription.subscription.unsubscribe();
     };
-  }, []);
+  }, [clearSession]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await apiClient.login({ email, password });
-    setStoredToken(res.token);
-    setToken(res.token);
-    setUser(res.user);
-  }, []);
+  const loadProfile = useCallback(
+    async (accessToken: string) => {
+      setAccessToken(accessToken);
+      try {
+        const res = await apiClient.me();
+        setToken(accessToken);
+        setUser(res.user);
+        setLoading(false);
+      } catch (err) {
+        clearSession();
+        supabase.auth.signOut().catch(() => {});
+        throw err;
+      }
+    },
+    [clearSession],
+  );
 
-  const register = useCallback(async (name: string, email: string, password: string) => {
-    const res = await apiClient.register({ name, email, password });
-    setStoredToken(res.token);
-    setToken(res.token);
-    setUser(res.user);
-  }, []);
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error || !data.session) {
+        throw mapAuthError(error);
+      }
+      await loadProfile(data.session.access_token);
+    },
+    [loadProfile],
+  );
+
+  const register = useCallback(
+    async (name: string, email: string, password: string) => {
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { data: { name } },
+      });
+      if (error) {
+        throw mapAuthError(error);
+      }
+      // Supabase при уже существующем email (с включённым подтверждением) не возвращает ошибку,
+      // а отдаёт «пустого» пользователя без identities.
+      if (data.user && data.user.identities && data.user.identities.length === 0) {
+        throw mapAuthError({ code: 'user_already_exists' });
+      }
+      if (!data.session) {
+        // Включено подтверждение email: сессии нет до перехода по ссылке из письма.
+        throw new EmailConfirmationRequiredError();
+      }
+      await loadProfile(data.session.access_token);
+    },
+    [loadProfile],
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({ user, token, loading, login, register, logout }),

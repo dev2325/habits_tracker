@@ -1,6 +1,9 @@
 import { CheckCircle2, Sparkles } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
+import { EmailConfirmationRequiredError } from '../api/authErrors';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface AuthFormProps {
   onLogin: (email: string, password: string) => Promise<void>;
@@ -13,16 +16,19 @@ export function AuthForm({ onLogin, onRegister }: AuthFormProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const switchMode = (nextMode: 'login' | 'register') => {
     setMode(nextMode);
     setError(null);
+    setNotice(null);
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    setNotice(null);
 
     const trimmedEmail = email.trim();
     const trimmedName = name.trim();
@@ -32,7 +38,7 @@ export function AuthForm({ onLogin, onRegister }: AuthFormProps) {
       return;
     }
 
-    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+    if (!EMAIL_PATTERN.test(trimmedEmail)) {
       setError('Введите корректный email');
       return;
     }
@@ -55,7 +61,11 @@ export function AuthForm({ onLogin, onRegister }: AuthFormProps) {
         await onRegister(trimmedName, trimmedEmail, password);
       }
     } catch (err) {
-      if (err instanceof ApiError || err instanceof Error) {
+      if (err instanceof EmailConfirmationRequiredError) {
+        setNotice(err.message);
+        setMode('login');
+        setPassword('');
+      } else if (err instanceof ApiError || err instanceof Error) {
         setError(err.message);
       } else {
         setError('Не удалось выполнить запрос. Попробуйте ещё раз.');
@@ -140,6 +150,12 @@ export function AuthForm({ onLogin, onRegister }: AuthFormProps) {
               disabled={submitting}
             />
           </div>
+
+          {notice && (
+            <div className="success-banner" role="status">
+              {notice}
+            </div>
+          )}
 
           {error && (
             <div className="error-banner" role="alert">

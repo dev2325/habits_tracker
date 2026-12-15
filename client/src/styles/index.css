@@ -183,6 +183,16 @@ textarea {
   font-weight: 500;
 }
 
+.success-banner {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background-color: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
 .error-banner-inline {
   display: flex;
   align-items: center;

@@ -2,17 +2,18 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
-import { apiClient, setStoredToken } from '../api/client';
+import { apiClient, setAccessToken } from '../api/client';
+import { authMock, makeSession, resetSupabaseMock } from './supabaseMock';
 import type { AchievementsResponse, Habit, StatsOverview, User } from '../types';
 import { addLocalDays, getLocalToday } from '../utils/dates';
+
+vi.mock('../api/supabase', async () => (await import('./supabaseMock')).supabaseModule);
 
 vi.mock('../api/client', async () => {
   const actual = await vi.importActual<typeof import('../api/client')>('../api/client');
   return {
     ...actual,
     apiClient: {
-      register: vi.fn(),
-      login: vi.fn(),
       me: vi.fn(),
       getHabits: vi.fn(),
       createHabit: vi.fn(),
@@ -146,7 +147,8 @@ describe('App — authenticated user flow', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    setStoredToken('mock-jwt-token');
+    setAccessToken(null);
+    resetSupabaseMock(makeSession());
     vi.mocked(apiClient.me).mockResolvedValue({ user: MOCK_USER });
     vi.mocked(apiClient.getHabits).mockResolvedValue([makeHabit()]);
     vi.mocked(apiClient.getStatsOverview).mockResolvedValue(makeStats(today));
@@ -210,6 +212,7 @@ describe('App — authenticated user flow', () => {
     // Log out -> returns to AuthForm
     await user.click(screen.getByRole('button', { name: 'Выйти из аккаунта' }));
     expect(screen.getByRole('button', { name: 'Войти в аккаунт' })).toBeInTheDocument();
+    expect(authMock.signOut).toHaveBeenCalledTimes(1);
   });
 
   it('archives a habit, switches to Archive (1), restores back to Active (1), and recalculates daily banner', async () => {

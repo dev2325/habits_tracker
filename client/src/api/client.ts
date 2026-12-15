@@ -7,7 +7,9 @@ import type {
 } from '../types';
 import { getLocalToday } from '../utils/dates';
 
-const TOKEN_STORAGE_KEY = 'habits_tracker_token';
+// Access token Supabase-сессии хранится только в памяти; сам SDK персистит сессию
+// и обновляет её. AuthContext синхронизирует токен через onAuthStateChange.
+let accessToken: string | null = null;
 
 function createAbortError(): Error {
   if (typeof DOMException !== 'undefined') {
@@ -55,28 +57,17 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
-export function getStoredToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
+export function getAccessToken(): string | null {
+  return accessToken;
 }
 
-export function setStoredToken(token: string | null): void {
+export function setAccessToken(token: string | null): void {
+  if (accessToken === token) return;
   if (inFlightMeRequest && inFlightMeRequest.token !== token) {
     inFlightMeRequest.controller.abort();
     inFlightMeRequest = null;
   }
-  try {
-    if (token) {
-      localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    } else {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage quota or SSR issues
-  }
+  accessToken = token;
 }
 
 async function request<T>(
@@ -84,7 +75,7 @@ async function request<T>(
   options: RequestInit = {},
   { skipAuthHandling = false } = {},
 ): Promise<T> {
-  const token = getStoredToken();
+  const token = getAccessToken();
   const headers = new Headers(options.headers);
   if (!headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');
@@ -116,35 +107,13 @@ async function request<T>(
 }
 
 export const apiClient = {
-  async register(payload: { name: string; email: string; password: string }) {
-    return request<{ token: string; user: User }>(
-      '/api/auth/register',
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      },
-      { skipAuthHandling: true },
-    );
-  },
-
-  async login(payload: { email: string; password: string }) {
-    return request<{ token: string; user: User }>(
-      '/api/auth/login',
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      },
-      { skipAuthHandling: true },
-    );
-  },
-
   async me(options?: { signal?: AbortSignal }) {
     const signal = options?.signal;
     if (signal?.aborted) {
       throw createAbortError();
     }
 
-    const currentToken = getStoredToken();
+    const currentToken = getAccessToken();
     let entry = inFlightMeRequest;
 
     if (!entry || entry.settled || entry.token !== currentToken) {
@@ -318,7 +287,7 @@ export const apiClient = {
   async exportHabitsCsv(
     today: string = getLocalToday(),
   ): Promise<{ csvText: string; filename: string }> {
-    const token = getStoredToken();
+    const token = getAccessToken();
     const headers = new Headers();
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);

@@ -1,9 +1,12 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiClient, getStoredToken, isAbortError, setStoredToken } from '../api/client';
+import { apiClient, getAccessToken, isAbortError, setAccessToken } from '../api/client';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import type { User } from '../types';
+import { makeSession, resetSupabaseMock } from './supabaseMock';
+
+vi.mock('../api/supabase', async () => (await import('./supabaseMock')).supabaseModule);
 
 const MOCK_USER: User = {
   id: 'u-strict-1',
@@ -41,17 +44,20 @@ describe('GET /api/auth/me deduplication & AbortController in StrictMode', () =>
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
-    setStoredToken(null);
+    setAccessToken(null);
+    resetSupabaseMock(null);
   });
 
   afterEach(() => {
-    setStoredToken(null);
+    setAccessToken(null);
+    resetSupabaseMock(null);
     globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
 
   it('sends strictly one GET /api/auth/me request when AuthProvider mounts inside React.StrictMode', async () => {
-    setStoredToken('strict-jwt-token');
+    setAccessToken(null);
+    resetSupabaseMock(makeSession('strict-jwt-token'));
 
     let capturedSignal: AbortSignal | null | undefined;
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -77,8 +83,9 @@ describe('GET /api/auth/me deduplication & AbortController in StrictMode', () =>
     expect(capturedSignal?.aborted).toBe(false);
   });
 
-  it('aborts the underlying fetch via AbortController on real unmount without wiping stored token', async () => {
-    setStoredToken('persist-jwt-token');
+  it('aborts the underlying fetch via AbortController on real unmount without wiping access token', async () => {
+    setAccessToken(null);
+    resetSupabaseMock(makeSession('persist-jwt-token'));
 
     let capturedSignal: AbortSignal | null | undefined;
     const fetchMock = vi.fn(
@@ -100,7 +107,7 @@ describe('GET /api/auth/me deduplication & AbortController in StrictMode', () =>
       </StrictMode>,
     );
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(capturedSignal?.aborted).toBe(false);
 
     unmount();
@@ -108,11 +115,11 @@ describe('GET /api/auth/me deduplication & AbortController in StrictMode', () =>
     await waitFor(() => {
       expect(capturedSignal?.aborted).toBe(true);
     });
-    expect(getStoredToken()).toBe('persist-jwt-token');
+    expect(getAccessToken()).toBe('persist-jwt-token');
   });
 
   it('deduplicates concurrent apiClient.me() calls and allows fresh request after completion', async () => {
-    setStoredToken('shared-jwt-token');
+    setAccessToken('shared-jwt-token');
 
     let callCounter = 0;
     const fetchMock = vi.fn(async () => {
@@ -135,8 +142,8 @@ describe('GET /api/auth/me deduplication & AbortController in StrictMode', () =>
     expect(res3.user.name).toBe('Пользователь 2');
   });
 
-  it('aborts in-flight apiClient.me() immediately when setStoredToken changes or clears the token', async () => {
-    setStoredToken('initial-jwt-token');
+  it('aborts in-flight apiClient.me() immediately when setAccessToken changes or clears the token', async () => {
+    setAccessToken('initial-jwt-token');
 
     let capturedSignal: AbortSignal | null | undefined;
     const fetchMock = vi.fn(
@@ -154,7 +161,8 @@ describe('GET /api/auth/me deduplication & AbortController in StrictMode', () =>
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(capturedSignal?.aborted).toBe(false);
 
-    setStoredToken(null);
+    setAccessToken(null);
+    resetSupabaseMock(null);
     expect(capturedSignal?.aborted).toBe(true);
 
     await expect(pendingPromise).rejects.toSatisfy((err) => isAbortError(err));

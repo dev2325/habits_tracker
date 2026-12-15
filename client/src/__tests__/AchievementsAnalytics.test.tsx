@@ -225,7 +225,7 @@ describe('AchievementsAnalytics', () => {
   it('apiClient.exportHabitsCsv extracts filename from Content-Disposition and sends Bearer token', async () => {
     const actualClientModule =
       await vi.importActual<typeof import('../api/client')>('../api/client');
-    actualClientModule.setStoredToken('jwt-test-123');
+    actualClientModule.setAccessToken('jwt-test-123');
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response('completed_date,habit_id\n2026-12-08,h-1\n', {
