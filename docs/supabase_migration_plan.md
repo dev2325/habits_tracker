@@ -7,7 +7,7 @@
 - [x] **Шаг 2**: Идемпотентный скрипт переноса (`scripts/migrate-sqlite-to-supabase.ts`), перенос 4 пользователей (с сохранением UUID и `bcrypt`-хешей без сброса паролей), 11 привычек (вкл. 2 архивные), 34 отметок и 11 достижений, сверка целостности и живая проверка входа + RLS.
 - [x] **Шаг 3**: Перевод бэкенда (`server/`) на Supabase Postgres и JWT-верификацию Supabase Auth (`server/src/db/repository.ts`, `supabaseRepository.ts`, `sqliteRepository.ts`, `middleware/auth.ts`; `POST /api/auth/register|login` удалены — вход/регистрация на клиенте через Supabase Auth, бэкенд оставил `GET /api/auth/me`).
 - [x] **Шаг 4**: Перевод фронтенда (`client/`) на Supabase Auth SDK (`@supabase/supabase-js`).
-- [ ] **Шаг 5**: Тестирование (`typecheck`, `test`, `build`), живая E2E-проверка и обновление документации.
+- [x] **Шаг 5**: Тестирование (`typecheck`, `test`, `build`), живая API E2E-проверка с реальным проектом Supabase и обновление документации.
 
 ---
 
@@ -134,7 +134,7 @@ erDiagram
 3. Перенести доменные таблицы (`11` привычек, вкл. `2` архивные; `34` отметки `habit_logs`; `11` достижений `achievements`).
 4. Сверить точное совпадение количества записей по каждому из 4 пользователей и выполнить живую проверку входа (`POST /auth/v1/token?grant_type=password`) и изоляции RLS (`anon` = `401`, `authenticated` видит только свои записи, запись логов в архивные и чужие привычки возвращает `403`).
 
-### Шаг 3. Перевод бэкенда (`server/`) на Supabase Postgres и JWT-верификацию Supabase Auth — К ВЫПОЛНЕНИЮ
+### Шаг 3. Перевод бэкенда (`server/`) на Supabase Postgres и JWT-верификацию Supabase Auth — ВЫПОЛНЕНО
 1. Установить `@supabase/supabase-js` в `server/` (с фиксацией точной версии в `package.json` и `package-lock.json`).
 2. Вынести слой доступа к данным в асинхронный интерфейс репозитория (`server/src/db/repository.ts`):
    - `SupabaseRepository` — работает поверх request-scoped Supabase-клиента (`SUPABASE_URL` + `SUPABASE_PUBLISHABLE_KEY` + заголовок `Authorization: Bearer <token>` пользователя), никогда не обходя RLS.
@@ -144,7 +144,7 @@ erDiagram
 4. Обновить роуты `habits.ts`, `stats.ts`, `achievements.ts`, `export.ts` и `auth.ts` (`GET /api/auth/me`) на `async/await` работу через репозиторий, сохранив 100% форматов ответов и кодов ошибок (`VALIDATION_ERROR`, `FUTURE_DATE`, `HABIT_ARCHIVED`, `HABIT_NOT_FOUND`).
 5. Добавить `.env.example` для `server/` и `client/` (убедиться, что `.env` остаётся в `.gitignore` и секретные ключи никогда не попадают в клиентский код или Git).
 
-### Шаг 4. Перевод фронтенда (`client/`) на Supabase Auth SDK — К ВЫПОЛНЕНИЮ
+### Шаг 4. Перевод фронтенда (`client/`) на Supabase Auth SDK — ВЫПОЛНЕНО
 1. Установить `@supabase/supabase-js` в `client/` и создать `client/src/api/supabase.ts` (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`).
 2. Обновить `client/src/context/AuthContext.tsx` и `client/src/components/AuthForm.tsx`:
    - Заменить кастомные вызовы `/api/auth/login` и `/api/auth/register` на `supabase.auth.signInWithPassword`, `supabase.auth.signUp({ email, password, options: { data: { name } } })` и `supabase.auth.signOut()`.
@@ -152,7 +152,7 @@ erDiagram
    - Усилить клиентскую проверку формата email (`^[^\s@]+@[^\s@]+\.[^\s@]+$`) и корректно обрабатывать режим подтверждения почты, если он включён в настройках Supabase Auth.
 3. Обновить `client/src/api/client.ts`: брать актуальный `session.access_token` из Supabase-сессии для запросов к `/api/habits`, `/api/stats/overview`, `/api/achievements`, `/api/export`.
 
-### Шаг 5. Тестирование, документация и финальная верификация (DoD) — К ВЫПОЛНЕНИЮ
+### Шаг 5. Тестирование, документация и финальная верификация (DoD) — ВЫПОЛНЕНО
 1. Обновить и дополнить тесты в `server/src/__tests__/` и `client/src/__tests__/` (авторизация через Supabase Auth моки/клиент, проверка изоляции пользователей, граничных дат, архивации и дедупликации в `StrictMode`).
 2. Проверить успешное прохождение всех команд:
    - `npm run typecheck`
