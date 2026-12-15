@@ -1,7 +1,6 @@
-import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
 import { Router } from 'express';
 import { z } from 'zod';
+import type { HabitStatusFilter } from '../db/repository.js';
 import {
   addDays,
   calculateBestStreak,
@@ -77,9 +76,6 @@ const habitStatusSchema = z.enum(['active', 'archived', 'all'], {
   }),
 });
 
-const HABIT_SELECT_COLUMNS = `id, user_id, title, description, category, color, icon,
-  target_days_per_week, archived_at, created_at, updated_at`;
-
 export function buildHabitWithStats(
   row: HabitRow,
   allDates: string[],
@@ -112,45 +108,11 @@ export function buildHabitWithStats(
   };
 }
 
-function getLogsByHabit(db: DatabaseSync, userId: string): Map<string, string[]> {
-  const rows = db
-    .prepare(
-      `SELECT habit_id, completed_date
-       FROM habit_logs
-       WHERE user_id = ?
-       ORDER BY completed_date ASC`,
-    )
-    .all(userId) as Array<{ habit_id: string; completed_date: string }>;
-
-  const map = new Map<string, string[]>();
-  for (const r of rows) {
-    const list = map.get(r.habit_id);
-    if (list) {
-      list.push(r.completed_date);
-    } else {
-      map.set(r.habit_id, [r.completed_date]);
-    }
-  }
-  return map;
+function notFound(): AppError {
+  return new AppError(404, 'Привычка не найдена', 'HABIT_NOT_FOUND');
 }
 
-function getSingleHabitDates(db: DatabaseSync, habitId: string): string[] {
-  const rows = db
-    .prepare(
-      `SELECT completed_date
-       FROM habit_logs
-       WHERE habit_id = ?
-       ORDER BY completed_date ASC`,
-    )
-    .all(habitId) as Array<{ completed_date: string }>;
-
-  return rows.map((r) => r.completed_date);
-}
-
-export function createHabitsRouter(
-  db: DatabaseSync,
-  getToday: () => string = getTodayUTC,
-): Router {
+export function createHabitsRouter(getToday: () => string = getTodayUTC): Router {
   const router = Router();
 
   const resolveReferenceToday = (rawToday: unknown): string => {
@@ -163,307 +125,165 @@ export function createHabitsRouter(
     return getToday();
   };
 
-  const resolveHabitStatus = (rawStatus: unknown): 'active' | 'archived' | 'all' => {
+  const resolveHabitStatus = (rawStatus: unknown): HabitStatusFilter => {
     if (rawStatus === undefined || (typeof rawStatus === 'string' && rawStatus.trim().length === 0)) {
       return 'active';
     }
     return habitStatusSchema.parse(rawStatus);
   };
 
-  router.get('/', (req, res, next) => {
+  router.get('/', async (req, res, next) => {
     try {
-      const userId = req.user!.id;
+      const repo = req.repo!;
       const today = resolveReferenceToday(req.query.today);
       const status = resolveHabitStatus(req.query.status);
 
-      const whereClause =
-        status === 'active'
-          ? 'WHERE user_id = ? AND archived_at IS NULL'
-          : status === 'archived'
-            ? 'WHERE user_id = ? AND archived_at IS NOT NULL'
-            : 'WHERE user_id = ?';
+      const [habits, logs] = await Promise.all([repo.listHabits(status), repo.listLogs()]);
 
-      const habits = db
-        .prepare(
-          `SELECT ${HABIT_SELECT_COLUMNS}
-           FROM habits
-           ${whereClause}
-           ORDER BY created_at DESC`,
-        )
-        .all(userId) as unknown as HabitRow[];
+      const logsMap = new Map<string, string[]>();
+      for (const log of logs) {
+        const list = logsMap.get(log.habit_id);
+        if (list) {
+          list.push(log.completed_date);
+        } else {
+          logsMap.set(log.habit_id, [log.completed_date]);
+        }
+      }
 
-      const logsMap = getLogsByHabit(db, userId);
-      const enriched = habits.map((habit) =>
-        buildHabitWithStats(habit, logsMap.get(habit.id) ?? [], today),
-      );
-
-      res.json({ habits: enriched });
+      res.json({
+        habits: habits.map((habit) => buildHabitWithStats(habit, logsMap.get(habit.id) ?? [], today)),
+      });
     } catch (err) {
       next(err);
     }
   });
 
-  router.post('/', (req, res, next) => {
+  router.post('/', async (req, res, next) => {
     try {
-      const userId = req.user!.id;
       const today = resolveReferenceToday(req.query.today);
       const parsed = createHabitSchema.parse(req.body);
 
-      const id = crypto.randomUUID();
-      const now = new Date().toISOString();
-
-      db.prepare(
-        `INSERT INTO habits (
-           id, user_id, title, description, category, color, icon,
-           target_days_per_week, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        id,
-        userId,
-        parsed.title,
-        parsed.description,
-        parsed.category,
-        parsed.color,
-        parsed.icon,
-        parsed.targetDaysPerWeek,
-        now,
-        now,
-      );
-
-      const created = db
-        .prepare(
-          `SELECT ${HABIT_SELECT_COLUMNS}
-           FROM habits WHERE id = ?`,
-        )
-        .get(id) as unknown as HabitRow;
-
+      const created = await req.repo!.createHabit(parsed);
       res.status(201).json({ habit: buildHabitWithStats(created, [], today) });
     } catch (err) {
       next(err);
     }
   });
 
-  router.patch('/:id/archive', (req, res, next) => {
+  router.patch('/:id/archive', async (req, res, next) => {
     try {
-      const userId = req.user!.id;
+      const repo = req.repo!;
       const habitId = String(req.params.id);
       const today = resolveReferenceToday(req.query.today);
 
-      const existing = db
-        .prepare(
-          `SELECT ${HABIT_SELECT_COLUMNS}
-           FROM habits
-           WHERE id = ? AND user_id = ?`,
-        )
-        .get(habitId, userId) as unknown as HabitRow | undefined;
+      const existing = await repo.getHabit(habitId);
+      if (!existing) throw notFound();
 
-      if (!existing) {
-        throw new AppError(404, 'Привычка не найдена', 'HABIT_NOT_FOUND');
-      }
-
-      let targetRow = existing;
+      let target: HabitRow = existing;
       if (existing.archived_at === null) {
-        const nowIso = new Date().toISOString();
-        db.prepare(
-          `UPDATE habits
-           SET archived_at = ?, updated_at = ?
-           WHERE id = ? AND user_id = ?`,
-        ).run(nowIso, nowIso, habitId, userId);
-
-        targetRow = db
-          .prepare(
-            `SELECT ${HABIT_SELECT_COLUMNS}
-             FROM habits
-             WHERE id = ? AND user_id = ?`,
-          )
-          .get(habitId, userId) as unknown as HabitRow;
+        const archived = await repo.setHabitArchived(habitId, new Date().toISOString());
+        if (!archived) throw notFound();
+        target = archived;
       }
 
-      const dates = getSingleHabitDates(db, habitId);
-      res.json({ habit: buildHabitWithStats(targetRow, dates, today) });
+      const dates = await repo.listHabitDates(habitId);
+      res.json({ habit: buildHabitWithStats(target, dates, today) });
     } catch (err) {
       next(err);
     }
   });
 
-  router.patch('/:id/restore', (req, res, next) => {
+  router.patch('/:id/restore', async (req, res, next) => {
     try {
-      const userId = req.user!.id;
+      const repo = req.repo!;
       const habitId = String(req.params.id);
       const today = resolveReferenceToday(req.query.today);
 
-      const existing = db
-        .prepare(
-          `SELECT ${HABIT_SELECT_COLUMNS}
-           FROM habits
-           WHERE id = ? AND user_id = ?`,
-        )
-        .get(habitId, userId) as unknown as HabitRow | undefined;
+      const existing = await repo.getHabit(habitId);
+      if (!existing) throw notFound();
 
-      if (!existing) {
-        throw new AppError(404, 'Привычка не найдена', 'HABIT_NOT_FOUND');
-      }
+      const restored = await repo.setHabitArchived(habitId, null);
+      if (!restored) throw notFound();
 
-      const nowIso = new Date().toISOString();
-      db.prepare(
-        `UPDATE habits
-         SET archived_at = NULL, updated_at = ?
-         WHERE id = ? AND user_id = ?`,
-      ).run(nowIso, habitId, userId);
-
-      const updatedRow = db
-        .prepare(
-          `SELECT ${HABIT_SELECT_COLUMNS}
-           FROM habits
-           WHERE id = ? AND user_id = ?`,
-        )
-        .get(habitId, userId) as unknown as HabitRow;
-
-      const dates = getSingleHabitDates(db, habitId);
-      res.json({ habit: buildHabitWithStats(updatedRow, dates, today) });
+      const dates = await repo.listHabitDates(habitId);
+      res.json({ habit: buildHabitWithStats(restored, dates, today) });
     } catch (err) {
       next(err);
     }
   });
 
-  router.patch('/:id', (req, res, next) => {
+  router.patch('/:id', async (req, res, next) => {
     try {
-      const userId = req.user!.id;
+      const repo = req.repo!;
       const habitId = String(req.params.id);
       const today = resolveReferenceToday(req.query.today);
       const parsed = updateHabitSchema.parse(req.body);
 
-      const existing = db
-        .prepare(
-          `SELECT ${HABIT_SELECT_COLUMNS}
-           FROM habits
-           WHERE id = ? AND user_id = ?`,
-        )
-        .get(habitId, userId) as unknown as HabitRow | undefined;
+      const existing = await repo.getHabit(habitId);
+      if (!existing) throw notFound();
 
-      if (!existing) {
-        throw new AppError(404, 'Привычка не найдена', 'HABIT_NOT_FOUND');
-      }
+      const updated = await repo.updateHabit(habitId, {
+        title: parsed.title ?? existing.title,
+        description: parsed.description ?? existing.description,
+        category: parsed.category ?? existing.category,
+        color: parsed.color ?? existing.color,
+        icon: parsed.icon ?? existing.icon,
+        target_days_per_week: parsed.targetDaysPerWeek ?? existing.target_days_per_week,
+        updated_at: new Date().toISOString(),
+      });
+      if (!updated) throw notFound();
 
-      const updatedAt = new Date().toISOString();
-      const nextTitle = parsed.title ?? existing.title;
-      const nextDescription = parsed.description ?? existing.description;
-      const nextCategory = parsed.category ?? existing.category;
-      const nextColor = parsed.color ?? existing.color;
-      const nextIcon = parsed.icon ?? existing.icon;
-      const nextTarget = parsed.targetDaysPerWeek ?? existing.target_days_per_week;
-
-      db.prepare(
-        `UPDATE habits
-         SET title = ?, description = ?, category = ?, color = ?, icon = ?,
-             target_days_per_week = ?, updated_at = ?
-         WHERE id = ? AND user_id = ?`,
-      ).run(
-        nextTitle,
-        nextDescription,
-        nextCategory,
-        nextColor,
-        nextIcon,
-        nextTarget,
-        updatedAt,
-        habitId,
-        userId,
-      );
-
-      const updatedRow = db
-        .prepare(
-          `SELECT ${HABIT_SELECT_COLUMNS}
-           FROM habits
-           WHERE id = ? AND user_id = ?`,
-        )
-        .get(habitId, userId) as unknown as HabitRow;
-
-      const dates = getSingleHabitDates(db, habitId);
-      res.json({ habit: buildHabitWithStats(updatedRow, dates, today) });
+      const dates = await repo.listHabitDates(habitId);
+      res.json({ habit: buildHabitWithStats(updated, dates, today) });
     } catch (err) {
       next(err);
     }
   });
 
-  router.delete('/:id', (req, res, next) => {
+  router.delete('/:id', async (req, res, next) => {
     try {
-      const userId = req.user!.id;
       const habitId = String(req.params.id);
-
-      const result = db
-        .prepare('DELETE FROM habits WHERE id = ? AND user_id = ?')
-        .run(habitId, userId);
-
-      if (result.changes === 0) {
-        throw new AppError(404, 'Привычка не найдена', 'HABIT_NOT_FOUND');
-      }
-
+      const deleted = await req.repo!.deleteHabit(habitId);
+      if (!deleted) throw notFound();
       res.json({ deleted: true, id: habitId });
     } catch (err) {
       next(err);
     }
   });
 
-  router.post('/:id/toggle', (req, res, next) => {
+  router.post('/:id/toggle', async (req, res, next) => {
     try {
-      const userId = req.user!.id;
+      const repo = req.repo!;
       const habitId = String(req.params.id);
       const today = resolveReferenceToday(req.query.today);
       const parsed = toggleSchema.parse(req.body ?? {});
       const targetDate = parsed.date ?? today;
 
-      const habit = db
-        .prepare(
-          `SELECT ${HABIT_SELECT_COLUMNS}
-           FROM habits
-           WHERE id = ? AND user_id = ?`,
-        )
-        .get(habitId, userId) as unknown as HabitRow | undefined;
-
-      if (!habit) {
-        throw new AppError(404, 'Привычка не найдена', 'HABIT_NOT_FOUND');
-      }
+      const habit = await repo.getHabit(habitId);
+      if (!habit) throw notFound();
 
       if (habit.archived_at !== null) {
-        throw new AppError(
-          400,
-          'Нельзя отмечать выполнение архивной привычки',
-          'HABIT_ARCHIVED',
-        );
+        throw new AppError(400, 'Нельзя отмечать выполнение архивной привычки', 'HABIT_ARCHIVED');
       }
 
       if (!isValidDateString(targetDate)) {
-        throw new AppError(
-          400,
-          'Некорректный формат даты (ожидается YYYY-MM-DD)',
-          'INVALID_DATE',
-        );
+        throw new AppError(400, 'Некорректный формат даты (ожидается YYYY-MM-DD)', 'INVALID_DATE');
       }
 
       if (targetDate > today) {
         throw new AppError(400, 'Нельзя отмечать привычки на будущие даты', 'FUTURE_DATE');
       }
 
-      const existingLog = db
-        .prepare(
-          `SELECT id FROM habit_logs
-           WHERE habit_id = ? AND completed_date = ?`,
-        )
-        .get(habitId, targetDate) as { id: string } | undefined;
-
       let completed: boolean;
-      if (existingLog) {
-        db.prepare('DELETE FROM habit_logs WHERE id = ?').run(existingLog.id);
+      if (await repo.hasLog(habitId, targetDate)) {
+        await repo.removeLog(habitId, targetDate);
         completed = false;
       } else {
-        db.prepare(
-          `INSERT INTO habit_logs (id, habit_id, user_id, completed_date, created_at)
-           VALUES (?, ?, ?, ?, ?)`,
-        ).run(crypto.randomUUID(), habitId, userId, targetDate, new Date().toISOString());
+        await repo.addLog(habitId, targetDate);
         completed = true;
       }
 
-      const dates = getSingleHabitDates(db, habitId);
+      const dates = await repo.listHabitDates(habitId);
       res.json({
         completed,
         date: targetDate,

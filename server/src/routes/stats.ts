@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite';
 import { Router } from 'express';
 import {
   buildCategoryStats,
@@ -11,18 +10,15 @@ import {
   getTodayUTC,
   isValidDateString,
 } from '../services/streakService.js';
-import type { HabitRanking, HabitRow, StatsOverview } from '../types/index.js';
+import type { HabitRanking, StatsOverview } from '../types/index.js';
 import { AppError } from '../types/index.js';
 
-export function createStatsRouter(
-  db: DatabaseSync,
-  getToday: () => string = getTodayUTC,
-): Router {
+export function createStatsRouter(getToday: () => string = getTodayUTC): Router {
   const router = Router();
 
-  router.get('/overview', (req, res, next) => {
+  router.get('/overview', async (req, res, next) => {
     try {
-      const userId = req.user!.id;
+      const repo = req.repo!;
       let today = getToday();
 
       if (typeof req.query.today === 'string' && req.query.today.trim().length > 0) {
@@ -36,26 +32,9 @@ export function createStatsRouter(
         today = req.query.today;
       }
 
-      const habits = db
-        .prepare(
-          `SELECT id, user_id, title, description, category, color, icon,
-                  target_days_per_week, archived_at, created_at, updated_at
-           FROM habits
-           WHERE user_id = ?
-           ORDER BY created_at DESC`,
-        )
-        .all(userId) as unknown as HabitRow[];
+      const [habits, logs] = await Promise.all([repo.listHabits('all'), repo.listLogs()]);
 
       const activeHabits = habits.filter((h) => !h.archived_at);
-
-      const logs = db
-        .prepare(
-          `SELECT habit_id, completed_date
-           FROM habit_logs
-           WHERE user_id = ?
-           ORDER BY completed_date ASC`,
-        )
-        .all(userId) as Array<{ habit_id: string; completed_date: string }>;
 
       const datesByHabit = new Map<string, string[]>();
       const logsByDate = new Map<string, number>();

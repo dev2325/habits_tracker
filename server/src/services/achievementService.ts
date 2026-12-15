@@ -1,5 +1,4 @@
-import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { Repository } from '../db/repository.js';
 import type {
   AchievementItem,
   AchievementRow,
@@ -155,32 +154,19 @@ function calculatePerfectWeekScore(
   return bestScore;
 }
 
-export function getUserAchievements(
-  db: DatabaseSync,
-  userId: string,
+export async function getUserAchievements(
+  repo: Repository,
   today: string,
-): AchievementsResponse {
-  const habits = db
-    .prepare(
-      `SELECT id, user_id, title, description, category, color, icon,
-              target_days_per_week, archived_at, created_at, updated_at
-       FROM habits
-       WHERE user_id = ?
-       ORDER BY created_at DESC`,
-    )
-    .all(userId) as unknown as HabitRow[];
+): Promise<AchievementsResponse> {
+  const [habits, allLogs, savedRows] = await Promise.all([
+    repo.listHabits('all'),
+    repo.listLogs(),
+    repo.listAchievements(),
+  ]);
 
   const activeHabits = habits.filter((h) => !h.archived_at);
-
-  const logs = db
-    .prepare(
-      `SELECT hl.habit_id, hl.completed_date
-       FROM habit_logs hl
-       JOIN habits h ON h.id = hl.habit_id
-       WHERE hl.user_id = ? AND h.user_id = ? AND hl.completed_date <= ?
-       ORDER BY hl.completed_date ASC`,
-    )
-    .all(userId, userId, today) as Array<{ habit_id: string; completed_date: string }>;
+  const habitIds = new Set(habits.map((h) => h.id));
+  const logs = allLogs.filter((l) => l.completed_date <= today && habitIds.has(l.habit_id));
 
   const datesByHabit = new Map<string, string[]>();
   const logsByDate = new Map<string, number>();
@@ -218,39 +204,20 @@ export function getUserAchievements(
     perfectWeekScore: calculatePerfectWeekScore(activeHabits, datesByHabit, validLogDates, today),
   };
 
-  const savedRows = db
-    .prepare(
-      `SELECT id, user_id, achievement_code, unlocked_at
-       FROM achievements
-       WHERE user_id = ?`,
-    )
-    .all(userId) as unknown as AchievementRow[];
-
   const savedByCode = new Map<string, AchievementRow>();
   for (const row of savedRows) {
     savedByCode.set(row.achievement_code, row);
   }
 
-  const insertStmt = db.prepare(
-    `INSERT OR IGNORE INTO achievements (id, user_id, achievement_code, unlocked_at)
-     VALUES (?, ?, ?, ?)`,
-  );
-  const selectOneStmt = db.prepare(
-    `SELECT id, user_id, achievement_code, unlocked_at
-     FROM achievements
-     WHERE user_id = ? AND achievement_code = ?`,
-  );
-
   let unlockedCount = 0;
+  const achievements: AchievementItem[] = [];
 
-  const achievements: AchievementItem[] = ACHIEVEMENT_CATALOG.map((def) => {
+  for (const def of ACHIEVEMENT_CATALOG) {
     const rawProgress = def.getMetric(metricsContext);
     let saved = savedByCode.get(def.code);
 
     if (!saved && rawProgress >= def.target) {
-      const nowIso = new Date().toISOString();
-      insertStmt.run(crypto.randomUUID(), userId, def.code, nowIso);
-      saved = selectOneStmt.get(userId, def.code) as unknown as AchievementRow | undefined;
+      saved = (await repo.unlockAchievement(def.code)) ?? undefined;
       if (saved) {
         savedByCode.set(def.code, saved);
       }
@@ -258,7 +225,7 @@ export function getUserAchievements(
 
     if (saved) {
       unlockedCount += 1;
-      return {
+      achievements.push({
         code: def.code,
         title: def.title,
         description: def.description,
@@ -268,13 +235,14 @@ export function getUserAchievements(
         progress: def.target,
         target: def.target,
         percentage: 100,
-      };
+      });
+      continue;
     }
 
     const progress = Math.min(def.target, Math.max(0, rawProgress));
     const percentage = Math.min(100, Math.round((progress / def.target) * 100));
 
-    return {
+    achievements.push({
       code: def.code,
       title: def.title,
       description: def.description,
@@ -284,8 +252,8 @@ export function getUserAchievements(
       progress,
       target: def.target,
       percentage,
-    };
-  });
+    });
+  }
 
   const totalCount = ACHIEVEMENT_CATALOG.length;
   const completionPercentage =

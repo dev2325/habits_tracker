@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
 import cors from 'cors';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { ZodError } from 'zod';
-import { createAuthMiddleware } from './middleware/auth.js';
+import type { RepositoryFactory } from './db/repository.js';
+import { createAuthMiddleware, type TokenVerifier } from './middleware/auth.js';
 import { createAchievementsRouter } from './routes/achievements.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createExportRouter } from './routes/export.js';
@@ -14,14 +14,19 @@ import { createStatsRouter } from './routes/stats.js';
 import { getTodayUTC } from './services/streakService.js';
 import { AppError } from './types/index.js';
 
+export interface AppDependencies {
+  /** Проверка access_token Supabase Auth (getClaims). */
+  verifyToken: TokenVerifier;
+  /** Фабрика репозиториев, привязанных к пользователю (RLS через его токен). */
+  repositories: RepositoryFactory;
+}
+
 export interface AppOptions {
-  jwtSecret?: string;
   getToday?: () => string;
   clientDistPath?: string;
 }
 
-export function createApp(db: DatabaseSync, options: AppOptions = {}): Express {
-  const jwtSecret = options.jwtSecret ?? process.env.JWT_SECRET ?? 'dev-habits-tracker-secret-key';
+export function createApp(deps: AppDependencies, options: AppOptions = {}): Express {
   const getToday = options.getToday ?? getTodayUTC;
 
   const app = express();
@@ -38,13 +43,13 @@ export function createApp(db: DatabaseSync, options: AppOptions = {}): Express {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
 
-  const requireAuth = createAuthMiddleware(jwtSecret);
+  const requireAuth = createAuthMiddleware(deps.verifyToken, deps.repositories);
 
-  app.use('/api/auth', createAuthRouter(db, jwtSecret));
-  app.use('/api/habits', requireAuth, createHabitsRouter(db, getToday));
-  app.use('/api/stats', requireAuth, createStatsRouter(db, getToday));
-  app.use('/api/achievements', requireAuth, createAchievementsRouter(db, getToday));
-  app.use('/api/export', requireAuth, createExportRouter(db, getToday));
+  app.use('/api/auth', createAuthRouter(requireAuth));
+  app.use('/api/habits', requireAuth, createHabitsRouter(getToday));
+  app.use('/api/stats', requireAuth, createStatsRouter(getToday));
+  app.use('/api/achievements', requireAuth, createAchievementsRouter(getToday));
+  app.use('/api/export', requireAuth, createExportRouter(getToday));
 
   app.use('/api', (_req, _res, next) => {
     next(new AppError(404, 'Эндпоинт не найден', 'NOT_FOUND'));

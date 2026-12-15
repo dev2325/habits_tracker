@@ -1,41 +1,23 @@
 import type { DatabaseSync } from 'node:sqlite';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createApp } from '../app.js';
-import { createDatabase } from '../db/database.js';
 import type { AchievementItem, AchievementRow } from '../types/index.js';
+import { createTestContext, type TestContext } from './testUtils.js';
 
 const FIXED_TODAY = '2026-12-13'; // Sunday (Mon Dec 7 .. Sun Dec 13)
 
-async function registerUser(
-  app: ReturnType<typeof createApp>,
-  name: string,
-  email: string,
-): Promise<{ token: string; userId: string }> {
-  const res = await request(app).post('/api/auth/register').send({
-    name,
-    email,
-    password: 'password123',
-  });
-  return {
-    token: res.body.token as string,
-    userId: res.body.user.id as string,
-  };
-}
-
 describe('Achievements & CSV Export API (/api/achievements, /api/export)', () => {
+  let ctx: TestContext;
   let db: DatabaseSync;
-  let app: ReturnType<typeof createApp>;
+  let app: TestContext['app'];
   let tokenA: string;
   let userIdA: string;
 
-  beforeEach(async () => {
-    db = createDatabase(':memory:');
-    app = createApp(db, {
-      jwtSecret: 'test-jwt-secret',
-      getToday: () => FIXED_TODAY,
-    });
-    const userA = await registerUser(app, 'Алиса', 'alice@example.com');
+  beforeEach(() => {
+    ctx = createTestContext(() => FIXED_TODAY);
+    db = ctx.db;
+    app = ctx.app;
+    const userA = ctx.addUser('Алиса', 'alice@example.com');
     tokenA = userA.token;
     userIdA = userA.userId;
   });
@@ -390,7 +372,7 @@ describe('Achievements & CSV Export API (/api/achievements, /api/export)', () =>
     expect(aliceAch.body.summary.unlockedCount).toBe(3); // first_habit, first_checkin, perfect_week
 
     // Register Bob
-    const userB = await registerUser(app, 'Боб', 'bob@example.com');
+    const userB = ctx.addUser('Боб', 'bob@example.com');
     const tokenB = userB.token;
 
     // Bob sees 0 unlocked achievements

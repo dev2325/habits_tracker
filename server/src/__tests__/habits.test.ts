@@ -5,41 +5,23 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createApp } from '../app.js';
 import { createDatabase } from '../db/database.js';
 import type { AchievementItem } from '../types/index.js';
+import { createTestContext, type TestContext } from './testUtils.js';
 
 const FIXED_TODAY = '2026-12-08';
 
-async function registerUser(
-  app: ReturnType<typeof createApp>,
-  name: string,
-  email: string,
-): Promise<{ token: string; userId: string }> {
-  const res = await request(app).post('/api/auth/register').send({
-    name,
-    email,
-    password: 'password123',
-  });
-  return {
-    token: res.body.token as string,
-    userId: res.body.user.id as string,
-  };
-}
-
 describe('Habits & Stats API (/api/habits, /api/stats)', () => {
+  let ctx: TestContext;
   let db: DatabaseSync;
-  let app: ReturnType<typeof createApp>;
+  let app: TestContext['app'];
   let tokenA: string;
 
-  beforeEach(async () => {
-    db = createDatabase(':memory:');
-    app = createApp(db, {
-      jwtSecret: 'test-jwt-secret',
-      getToday: () => FIXED_TODAY,
-    });
-    const userA = await registerUser(app, 'Алиса', 'alice@example.com');
-    tokenA = userA.token;
+  beforeEach(() => {
+    ctx = createTestContext(() => FIXED_TODAY);
+    db = ctx.db;
+    app = ctx.app;
+    tokenA = ctx.addUser('Алиса', 'alice@example.com').token;
   });
 
   afterEach(() => {
@@ -257,7 +239,7 @@ describe('Habits & Stats API (/api/habits, /api/stats)', () => {
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ date: FIXED_TODAY });
 
-    const userB = await registerUser(app, 'Боб', 'bob@example.com');
+    const userB = ctx.addUser('Боб', 'bob@example.com');
     const tokenB = userB.token;
 
     // Bob sees empty list
@@ -515,7 +497,7 @@ describe('Habits & Stats API (/api/habits, /api/stats)', () => {
       .send({ title: 'Архивная привычка Алисы', category: 'mindfulness' });
     const aliceHabitId = created.body.habit.id as string;
 
-    const userB = await registerUser(app, 'Боб', 'bob-archive@example.com');
+    const userB = ctx.addUser('Боб', 'bob-archive@example.com');
     const tokenB = userB.token;
 
     // Bob cannot archive Alice's active habit

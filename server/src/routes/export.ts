@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite';
 import { Router } from 'express';
 import { getTodayUTC, isValidDateString } from '../services/streakService.js';
 import { AppError } from '../types/index.js';
@@ -23,15 +22,12 @@ export function escapeCsvField(value: string | number): string {
   return str;
 }
 
-export function createExportRouter(
-  db: DatabaseSync,
-  getToday: () => string = getTodayUTC,
-): Router {
+export function createExportRouter(getToday: () => string = getTodayUTC): Router {
   const router = Router();
 
-  router.get('/', (req, res, next) => {
+  router.get('/', async (req, res, next) => {
     try {
-      const userId = req.user!.id;
+      const repo = req.repo!;
       let today = getToday();
 
       if (typeof req.query.today === 'string' && req.query.today.trim().length > 0) {
@@ -45,21 +41,32 @@ export function createExportRouter(
         today = req.query.today;
       }
 
-      const rows = db
-        .prepare(
-          `SELECT
-             hl.completed_date AS completed_date,
-             h.id AS habit_id,
-             h.title AS habit_title,
-             h.category AS category,
-             h.target_days_per_week AS target_days_per_week,
-             hl.created_at AS logged_at
-           FROM habit_logs hl
-           JOIN habits h ON h.id = hl.habit_id
-           WHERE hl.user_id = ? AND h.user_id = ? AND hl.completed_date <= ?
-           ORDER BY hl.completed_date DESC, h.title ASC`,
-        )
-        .all(userId, userId, today) as unknown as ExportLogRow[];
+      const [habits, logs] = await Promise.all([repo.listHabits('all'), repo.listLogs()]);
+      const habitsById = new Map(habits.map((h) => [h.id, h]));
+
+      const rows: ExportLogRow[] = [];
+      for (const log of logs) {
+        const habit = habitsById.get(log.habit_id);
+        if (!habit || log.completed_date > today) continue;
+        rows.push({
+          completed_date: log.completed_date,
+          habit_id: habit.id,
+          habit_title: habit.title,
+          category: habit.category,
+          target_days_per_week: habit.target_days_per_week,
+          logged_at: log.created_at,
+        });
+      }
+      // completed_date DESC, habit_title ASC (бинарное сравнение, как раньше в SQLite)
+      rows.sort((a, b) =>
+        a.completed_date !== b.completed_date
+          ? (a.completed_date < b.completed_date ? 1 : -1)
+          : a.habit_title < b.habit_title
+            ? -1
+            : a.habit_title > b.habit_title
+              ? 1
+              : 0,
+      );
 
       const lines = rows.map((row) =>
         [

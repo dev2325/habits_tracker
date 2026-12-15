@@ -1,14 +1,24 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
-import { createDatabase } from './db/database.js';
+import { createSupabaseRepositoryFactory } from './db/supabaseRepository.js';
+import { createSupabaseTokenVerifier } from './middleware/auth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Локальные .env (не коммитятся): server/.env, затем корневой .env. Уже заданные переменные не перезаписываются.
+for (const envPath of [path.resolve(__dirname, '../.env'), path.resolve(__dirname, '../../.env')]) {
+  try {
+    process.loadEnvFile(envPath);
+  } catch {
+    // файл отсутствует — используем переменные окружения процесса
+  }
+}
+
 const PORT = Number(process.env.PORT ?? 4000);
-const DB_PATH = process.env.DB_PATH ?? path.resolve(__dirname, '../data/habits.db');
-const JWT_SECRET = process.env.JWT_SECRET ?? 'dev-habits-tracker-secret-key';
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY;
 const CLIENT_DIST = path.resolve(__dirname, '../../client/dist');
 
 async function isHabitsTrackerRunning(port: number): Promise<boolean> {
@@ -25,6 +35,14 @@ async function isHabitsTrackerRunning(port: number): Promise<boolean> {
 }
 
 async function main(): Promise<void> {
+  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
+    console.error(
+      'Не заданы SUPABASE_URL и SUPABASE_PUBLISHABLE_KEY. Скопируйте server/.env.example в server/.env.',
+    );
+    process.exitCode = 1;
+    return;
+  }
+
   if (await isHabitsTrackerRunning(PORT)) {
     console.log(
       `Habits Tracker API is already running at http://localhost:${PORT} — reusing existing server.`,
@@ -32,24 +50,28 @@ async function main(): Promise<void> {
     return;
   }
 
-  const db = createDatabase(DB_PATH);
-  const app = createApp(db, {
-    jwtSecret: JWT_SECRET,
-    clientDistPath: CLIENT_DIST,
-  });
+  const app = createApp(
+    {
+      verifyToken: createSupabaseTokenVerifier({
+        url: SUPABASE_URL,
+        publishableKey: SUPABASE_PUBLISHABLE_KEY,
+      }),
+      repositories: createSupabaseRepositoryFactory({
+        url: SUPABASE_URL,
+        publishableKey: SUPABASE_PUBLISHABLE_KEY,
+      }),
+    },
+    { clientDistPath: CLIENT_DIST },
+  );
 
   const shutdown = () => {
-    server.close(() => {
-      db.close();
-      process.exit(0);
-    });
+    server.close(() => process.exit(0));
   };
 
   const server = app.listen(PORT, (err?: NodeJS.ErrnoException) => {
     if (err) {
       process.off('SIGINT', shutdown);
       process.off('SIGTERM', shutdown);
-      db.close();
       if (err.code === 'EADDRINUSE') {
         console.error(`Port ${PORT} is already in use by another process.`);
       } else {
