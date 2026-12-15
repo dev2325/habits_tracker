@@ -9,6 +9,34 @@ import { getLocalToday } from '../utils/dates';
 
 const TOKEN_STORAGE_KEY = 'habits_tracker_token';
 
+function createAbortError(): Error {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('The operation was aborted.', 'AbortError');
+  }
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+export function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    (error as { name?: string }).name === 'AbortError'
+  );
+}
+
+interface InFlightMeRequest {
+  token: string | null;
+  promise: Promise<{ user: User }>;
+  controller: AbortController;
+  subscribers: number;
+  settled: boolean;
+}
+
+let inFlightMeRequest: InFlightMeRequest | null = null;
+
 export class ApiError extends Error {
   public readonly status: number;
   public readonly code?: string;
@@ -36,6 +64,10 @@ export function getStoredToken(): string | null {
 }
 
 export function setStoredToken(token: string | null): void {
+  if (inFlightMeRequest && inFlightMeRequest.token !== token) {
+    inFlightMeRequest.controller.abort();
+    inFlightMeRequest = null;
+  }
   try {
     if (token) {
       localStorage.setItem(TOKEN_STORAGE_KEY, token);
@@ -106,8 +138,98 @@ export const apiClient = {
     );
   },
 
-  async me() {
-    return request<{ user: User }>('/api/auth/me', {}, { skipAuthHandling: true });
+  async me(options?: { signal?: AbortSignal }) {
+    const signal = options?.signal;
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
+
+    const currentToken = getStoredToken();
+    let entry = inFlightMeRequest;
+
+    if (!entry || entry.settled || entry.token !== currentToken) {
+      const controller = new AbortController();
+      const newEntry: InFlightMeRequest = {
+        token: currentToken,
+        controller,
+        subscribers: 0,
+        settled: false,
+        promise: Promise.resolve(null as unknown as { user: User }),
+      };
+
+      newEntry.promise = request<{ user: User }>(
+        '/api/auth/me',
+        { signal: controller.signal },
+        { skipAuthHandling: true },
+      ).finally(() => {
+        newEntry.settled = true;
+        if (inFlightMeRequest === newEntry) {
+          inFlightMeRequest = null;
+        }
+      });
+      // Prevent unhandled rejection noise when all subscribers detach via AbortSignal
+      newEntry.promise.catch(() => {});
+
+      inFlightMeRequest = newEntry;
+      entry = newEntry;
+    }
+
+    const activeEntry = entry;
+    activeEntry.subscribers += 1;
+
+    if (!signal) {
+      return activeEntry.promise.finally(() => {
+        activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1);
+      });
+    }
+
+    return new Promise<{ user: User }>((resolve, reject) => {
+      let unsubscribed = false;
+
+      const onAbort = () => {
+        if (unsubscribed) return;
+        unsubscribed = true;
+        activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1);
+        reject(createAbortError());
+
+        if (activeEntry.subscribers === 0 && !activeEntry.settled) {
+          queueMicrotask(() => {
+            if (activeEntry.subscribers === 0 && !activeEntry.settled) {
+              activeEntry.controller.abort();
+              if (inFlightMeRequest === activeEntry) {
+                inFlightMeRequest = null;
+              }
+            }
+          });
+        }
+      };
+
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+
+      signal.addEventListener('abort', onAbort, { once: true });
+
+      activeEntry.promise.then(
+        (result) => {
+          signal.removeEventListener('abort', onAbort);
+          if (!unsubscribed) {
+            unsubscribed = true;
+            activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1);
+            resolve(result);
+          }
+        },
+        (error) => {
+          signal.removeEventListener('abort', onAbort);
+          if (!unsubscribed) {
+            unsubscribed = true;
+            activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1);
+            reject(error);
+          }
+        },
+      );
+    });
   },
 
   async getHabits(

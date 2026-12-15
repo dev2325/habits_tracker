@@ -10,6 +10,7 @@ import {
 import {
   apiClient,
   getStoredToken,
+  isAbortError,
   setStoredToken,
   setUnauthorizedHandler,
 } from '../api/client';
@@ -35,6 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStoredToken(null);
     setToken(null);
     setUser(null);
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -49,30 +51,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const controller = new AbortController();
     let cancelled = false;
+
     apiClient
-      .me()
+      .me({ signal: controller.signal })
       .then((res) => {
-        if (!cancelled) {
+        if (!cancelled && !controller.signal.aborted && getStoredToken() === stored) {
           setUser(res.user);
           setToken(stored);
         }
       })
-      .catch(() => {
-        if (!cancelled) {
+      .catch((err) => {
+        if (cancelled || controller.signal.aborted || isAbortError(err)) {
+          return;
+        }
+        if (getStoredToken() === stored) {
           setStoredToken(null);
           setToken(null);
           setUser(null);
         }
       })
       .finally(() => {
-        if (!cancelled) {
+        if (!cancelled && !controller.signal.aborted) {
           setLoading(false);
         }
       });
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, []);
 
