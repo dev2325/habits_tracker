@@ -38,6 +38,7 @@ export interface LogEntry {
  */
 export interface Repository {
   getProfile(): Promise<PublicUser | null>;
+  updateAvatarUrl(avatarUrl: string | null): Promise<PublicUser | null>;
 
   listHabits(status: HabitStatusFilter): Promise<HabitRow[]>;
   getHabit(habitId: string): Promise<HabitRow | null>;

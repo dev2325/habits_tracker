@@ -55,7 +55,7 @@ export class SupabaseRepository implements Repository {
   async getProfile(): Promise<PublicUser | null> {
     const { data, error } = await this.client
       .from('profiles')
-      .select('id, email, name, created_at')
+      .select('id, email, name, avatar_url, created_at')
       .eq('id', this.userId)
       .maybeSingle();
     if (error) fail(error, 'getProfile');
@@ -64,6 +64,25 @@ export class SupabaseRepository implements Repository {
       id: data.id as string,
       email: data.email as string,
       name: data.name as string,
+      avatarUrl: (data.avatar_url as string | null) ?? null,
+      createdAt: iso(data.created_at as string),
+    };
+  }
+
+  async updateAvatarUrl(avatarUrl: string | null): Promise<PublicUser | null> {
+    const { data, error } = await this.client
+      .from('profiles')
+      .update({ avatar_url: avatarUrl })
+      .eq('id', this.userId)
+      .select('id, email, name, avatar_url, created_at')
+      .maybeSingle();
+    if (error) fail(error, 'updateAvatarUrl');
+    if (!data) return null;
+    return {
+      id: data.id as string,
+      email: data.email as string,
+      name: data.name as string,
+      avatarUrl: (data.avatar_url as string | null) ?? null,
       createdAt: iso(data.created_at as string),
     };
   }

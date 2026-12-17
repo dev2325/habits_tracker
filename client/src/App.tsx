@@ -14,6 +14,7 @@ import { apiClient } from './api/client';
 import { supabase } from './api/supabase';
 import { AchievementsAnalytics } from './components/AchievementsAnalytics';
 import { AuthForm } from './components/AuthForm';
+import { AvatarModal } from './components/AvatarModal';
 import { HabitCard } from './components/HabitCard';
 import { HabitModal } from './components/HabitModal';
 import { StatsDashboard } from './components/StatsDashboard';
@@ -32,7 +33,7 @@ import { formatTodayHeading, getLocalToday } from './utils/dates';
 type ActiveTab = 'habits' | 'achievements' | 'stats';
 
 export function HabitsAppContent() {
-  const { user, loading: authLoading, login, register, logout } = useAuth();
+  const { user, loading: authLoading, login, register, updateAvatar, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<ActiveTab>('habits');
   const [habits, setHabits] = useState<Habit[]>([]);
   const [stats, setStats] = useState<StatsOverview | null>(null);
@@ -44,6 +45,7 @@ export function HabitsAppContent() {
   const [selectedCategory, setSelectedCategory] = useState<HabitCategory | 'all'>('all');
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [avatarModalOpen, setAvatarModalOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [deletingHabit, setDeletingHabit] = useState<Habit | null>(null);
 
@@ -322,9 +324,25 @@ export function HabitsAppContent() {
             </button>
 
             <div className="user-pill">
-              <span className="user-avatar" aria-hidden="true">
-                {userInitial}
-              </span>
+              <button
+                type="button"
+                className="user-avatar-btn"
+                onClick={() => setAvatarModalOpen(true)}
+                aria-label="Изменить аватар профиля"
+                title="Изменить аватар"
+              >
+                {user.avatarUrl ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={`Аватар ${user.name}`}
+                    className="user-avatar-img"
+                  />
+                ) : (
+                  <span className="user-avatar" aria-hidden="true">
+                    {userInitial}
+                  </span>
+                )}
+              </button>
               <span className="user-name">{user.name}</span>
               <button
                 type="button"
@@ -534,6 +552,13 @@ export function HabitsAppContent() {
         editingHabit={editingHabit}
         onClose={() => setModalOpen(false)}
         onSubmit={handleSaveHabit}
+      />
+
+      <AvatarModal
+        isOpen={avatarModalOpen}
+        user={user}
+        onClose={() => setAvatarModalOpen(false)}
+        onAvatarUpdated={updateAvatar}
       />
 
       {deletingHabit && (

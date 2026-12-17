@@ -24,12 +24,23 @@ export const realtimeMock = {
   removeChannel: vi.fn(),
 };
 
+export const storageBucketMock = {
+  upload: vi.fn(),
+  getPublicUrl: vi.fn(),
+  remove: vi.fn(),
+};
+
+export const storageMock = {
+  from: vi.fn(() => storageBucketMock),
+};
+
 /** Подмена модуля `../api/supabase`: vi.mock('../api/supabase', async () => (await import('./supabaseMock')).supabaseModule). */
 export const supabaseModule = {
   supabase: {
     auth: authMock,
     channel: realtimeMock.channel,
     removeChannel: realtimeMock.removeChannel,
+    storage: storageMock,
   },
 };
 
@@ -51,6 +62,12 @@ export function resetSupabaseMock(session: FakeSession | null = null): void {
   });
 
   realtimeMock.removeChannel.mockReset().mockResolvedValue('ok');
+  storageMock.from.mockReset().mockImplementation(() => storageBucketMock);
+  storageBucketMock.upload.mockReset().mockResolvedValue({ data: { path: 'u-1/avatar' }, error: null });
+  storageBucketMock.getPublicUrl.mockReset().mockImplementation((path: string) => ({
+    data: { publicUrl: `https://example.supabase.co/storage/v1/object/public/avatars/${path}` },
+  }));
+  storageBucketMock.remove.mockReset().mockResolvedValue({ data: [], error: null });
   realtimeMock.channel.mockReset().mockImplementation((name: string) => {
     const channelObj = {
       name,

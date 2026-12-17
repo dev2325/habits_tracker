@@ -23,6 +23,7 @@ export function createDatabase(dbPath: string): DatabaseSync {
       email TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
       password_hash TEXT NOT NULL,
+      avatar_url TEXT DEFAULT NULL,
       created_at TEXT NOT NULL
     );
 

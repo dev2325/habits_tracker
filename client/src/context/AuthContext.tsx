@@ -23,6 +23,7 @@ export interface AuthContextValue {
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
+  updateAvatar: (avatarUrl: string | null) => Promise<void>;
   logout: () => void;
 }
 
@@ -159,9 +160,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [loadProfile],
   );
 
+  const updateAvatar = useCallback(async (avatarUrl: string | null) => {
+    const res = await apiClient.updateAvatar(avatarUrl);
+    setUser(res.user);
+  }, []);
+
   const value = useMemo<AuthContextValue>(
-    () => ({ user, token, loading, login, register, logout }),
-    [user, token, loading, login, register, logout],
+    () => ({ user, token, loading, login, register, updateAvatar, logout }),
+    [user, token, loading, login, register, updateAvatar, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

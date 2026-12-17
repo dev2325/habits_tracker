@@ -27,13 +27,26 @@ export class SqliteRepository implements Repository {
 
   async getProfile(): Promise<PublicUser | null> {
     const row = this.db
-      .prepare('SELECT id, email, name, created_at FROM users WHERE id = ?')
+      .prepare('SELECT id, email, name, avatar_url, created_at FROM users WHERE id = ?')
       .get(this.userId) as
-      | { id: string; email: string; name: string; created_at: string }
+      | { id: string; email: string; name: string; avatar_url: string | null; created_at: string }
       | undefined;
     return row
-      ? { id: row.id, email: row.email, name: row.name, createdAt: row.created_at }
+      ? {
+          id: row.id,
+          email: row.email,
+          name: row.name,
+          avatarUrl: row.avatar_url ?? null,
+          createdAt: row.created_at,
+        }
       : null;
+  }
+
+  async updateAvatarUrl(avatarUrl: string | null): Promise<PublicUser | null> {
+    this.db
+      .prepare('UPDATE users SET avatar_url = ? WHERE id = ?')
+      .run(avatarUrl, this.userId);
+    return this.getProfile();
   }
 
   async listHabits(status: HabitStatusFilter): Promise<HabitRow[]> {

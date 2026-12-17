@@ -201,6 +201,13 @@ export const apiClient = {
     });
   },
 
+  async updateAvatar(avatarUrl: string | null) {
+    return request<{ user: User }>('/api/auth/avatar', {
+      method: 'PATCH',
+      body: JSON.stringify({ avatarUrl }),
+    });
+  },
+
   async getHabits(
     today: string = getLocalToday(),
     status: 'active' | 'archived' | 'all' = 'all',

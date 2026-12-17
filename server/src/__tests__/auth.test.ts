@@ -67,4 +67,36 @@ describe('Auth API (/api/auth) with Supabase token verification', () => {
     expect(res.status).toBe(401);
     expect(res.body.code).toBe('USER_NOT_FOUND');
   });
+
+  it('updates and clears avatarUrl via PATCH /api/auth/avatar with Zod validation', async () => {
+    const { token, userId } = ctx.addUser('Иван', 'ivan@example.com');
+    const url = `https://example.supabase.co/storage/v1/object/public/avatars/${userId}/avatar?v=1`;
+
+    const unauth = await request(ctx.app).patch('/api/auth/avatar').send({ avatarUrl: url });
+    expect(unauth.status).toBe(401);
+
+    const invalid = await request(ctx.app)
+      .patch('/api/auth/avatar')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ avatarUrl: 'javascript:alert(1)' });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.code).toBe('VALIDATION_ERROR');
+
+    const updated = await request(ctx.app)
+      .patch('/api/auth/avatar')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ avatarUrl: url });
+    expect(updated.status).toBe(200);
+    expect(updated.body.user.avatarUrl).toBe(url);
+
+    const me = await request(ctx.app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
+    expect(me.body.user.avatarUrl).toBe(url);
+
+    const cleared = await request(ctx.app)
+      .patch('/api/auth/avatar')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ avatarUrl: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.user.avatarUrl).toBeNull();
+  });
 });
