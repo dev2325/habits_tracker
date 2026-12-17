@@ -3,7 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import { apiClient, setAccessToken } from '../api/client';
-import { authMock, makeSession, resetSupabaseMock } from './supabaseMock';
+import {
+  authMock,
+  emitRealtimeChange,
+  makeSession,
+  realtimeMock,
+  resetSupabaseMock,
+} from './supabaseMock';
 import type { AchievementsResponse, Habit, StatsOverview, User } from '../types';
 import { addLocalDays, getLocalToday } from '../utils/dates';
 
@@ -328,5 +334,31 @@ describe('App — authenticated user flow', () => {
     expect(screen.getByText('100%')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Активные (1)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Архив (1)' })).toBeInTheDocument();
+  });
+
+  it('subscribes to Supabase Realtime changes on habit_logs/habits, refreshes data, and cleans up channel on unmount', async () => {
+    const updatedHabit = makeHabit({
+      id: 'h-1',
+      title: 'Утренняя зарядка',
+      completedToday: true,
+      currentStreak: 5,
+    });
+
+    const { unmount } = render(<App />);
+
+    expect(await screen.findByText('Утренняя зарядка')).toBeInTheDocument();
+    expect(realtimeMock.channel).toHaveBeenCalledWith('habit-changes-u-1');
+    expect(apiClient.getHabits).toHaveBeenCalledTimes(1);
+
+    vi.mocked(apiClient.getHabits).mockResolvedValueOnce([updatedHabit]);
+    emitRealtimeChange('habit_logs', { eventType: 'INSERT' });
+
+    await waitFor(() => {
+      expect(apiClient.getHabits).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByText('Все привычки на сегодня выполнены!')).toBeInTheDocument();
+
+    unmount();
+    expect(realtimeMock.removeChannel).toHaveBeenCalledTimes(1);
   });
 });

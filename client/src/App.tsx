@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiClient } from './api/client';
+import { supabase } from './api/supabase';
 import { AchievementsAnalytics } from './components/AchievementsAnalytics';
 import { AuthForm } from './components/AuthForm';
 import { HabitCard } from './components/HabitCard';
@@ -82,6 +83,23 @@ export function HabitsAppContent() {
     }
   }, [today]);
 
+  const refreshAll = useCallback(async () => {
+    try {
+      const [fetchedHabits, fetchedStats, fetchedAchievements] = await Promise.all([
+        apiClient.getHabits(today, 'all'),
+        apiClient.getStatsOverview(today),
+        Promise.resolve(apiClient.getAchievements?.(today)),
+      ]);
+      setHabits(fetchedHabits);
+      setStats(fetchedStats);
+      if (fetchedAchievements) {
+        setAchievementsData(fetchedAchievements);
+      }
+    } catch {
+      // Non-blocking background refresh
+    }
+  }, [today]);
+
   useEffect(() => {
     if (user) {
       void loadData();
@@ -94,6 +112,38 @@ export function HabitsAppContent() {
       setSelectedCategory('all');
     }
   }, [user, loadData]);
+
+  useEffect(() => {
+    if (!user) return;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        void refreshAll();
+      }, 150);
+    };
+
+    const channel = supabase
+      .channel(`habit-changes-${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'habit_logs' },
+        scheduleRefresh,
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'habits' },
+        scheduleRefresh,
+      )
+      .subscribe();
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      void supabase.removeChannel(channel);
+    };
+  }, [user, refreshAll]);
 
   const handleOpenCreate = () => {
     setEditingHabit(null);
