@@ -197,6 +197,15 @@ export class SupabaseRepository implements Repository {
     return dates;
   }
 
+  async getHabitStreak(habitId: string, today: string): Promise<number> {
+    const { data, error } = await this.client.rpc('get_habit_streak', {
+      p_habit_id: habitId,
+      p_today: today,
+    });
+    if (error) fail(error, 'getHabitStreak');
+    return typeof data === 'number' ? data : Number(data ?? 0);
+  }
+
   async hasLog(habitId: string, date: string): Promise<boolean> {
     const { data, error } = await this.client
       .from('habit_logs')

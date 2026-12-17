@@ -150,6 +150,27 @@ describe('SupabaseRepository (request-scoped client, RLS)', () => {
     expect(logs).toHaveLength(1001);
     expect(calls).toHaveLength(2);
   });
+
+  it('calls supabase.rpc("get_habit_streak") with p_habit_id, p_today and user Bearer token', async () => {
+    const { fetch, calls } = createFakeFetch(() => ({ json: 5 }));
+    const repo = createSupabaseRepositoryFactory({ url: URL_BASE, publishableKey: KEY, fetch }).forUser({
+      userId: USER_ID,
+      accessToken: TOKEN,
+    });
+
+    const streak = await repo.getHabitStreak(HABIT.id, '2026-12-18');
+
+    expect(streak).toBe(5);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].method).toBe('POST');
+    expect(calls[0].url.pathname).toBe('/rest/v1/rpc/get_habit_streak');
+    expect(calls[0].headers.get('apikey')).toBe(KEY);
+    expect(calls[0].headers.get('authorization')).toBe(`Bearer ${TOKEN}`);
+    expect(JSON.parse(calls[0].body ?? '{}')).toEqual({
+      p_habit_id: HABIT.id,
+      p_today: '2026-12-18',
+    });
+  });
 });
 
 describe('createSupabaseTokenVerifier', () => {

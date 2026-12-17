@@ -49,6 +49,8 @@ export interface Repository {
   /** Все отметки пользователя, отсортированные по completed_date ASC. */
   listLogs(): Promise<LogEntry[]>;
   listHabitDates(habitId: string): Promise<string[]>;
+  /** Текущая серия привычки (в Supabase — через RPC `get_habit_streak`). */
+  getHabitStreak(habitId: string, today: string): Promise<number>;
   hasLog(habitId: string, date: string): Promise<boolean>;
   addLog(habitId: string, date: string): Promise<void>;
   removeLog(habitId: string, date: string): Promise<void>;

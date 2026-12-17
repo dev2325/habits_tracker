@@ -80,6 +80,7 @@ export function buildHabitWithStats(
   row: HabitRow,
   allDates: string[],
   today: string,
+  currentStreakOverride?: number,
 ): HabitWithStats {
   const windowStart = addDays(today, -83);
   const completedDates = Array.from(
@@ -99,7 +100,7 @@ export function buildHabitWithStats(
     archivedAt: row.archived_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    currentStreak: calculateCurrentStreak(allDates, today),
+    currentStreak: currentStreakOverride ?? calculateCurrentStreak(allDates, today),
     bestStreak: calculateBestStreak(allDates),
     completedToday: allDates.includes(today),
     weeklyProgress: calculateWeeklyProgress(allDates, today, row.target_days_per_week),
@@ -150,8 +151,12 @@ export function createHabitsRouter(getToday: () => string = getTodayUTC): Router
         }
       }
 
+      const streaks = await Promise.all(habits.map((habit) => repo.getHabitStreak(habit.id, today)));
+
       res.json({
-        habits: habits.map((habit) => buildHabitWithStats(habit, logsMap.get(habit.id) ?? [], today)),
+        habits: habits.map((habit, index) =>
+          buildHabitWithStats(habit, logsMap.get(habit.id) ?? [], today, streaks[index]),
+        ),
       });
     } catch (err) {
       next(err);
@@ -164,7 +169,8 @@ export function createHabitsRouter(getToday: () => string = getTodayUTC): Router
       const parsed = createHabitSchema.parse(req.body);
 
       const created = await req.repo!.createHabit(parsed);
-      res.status(201).json({ habit: buildHabitWithStats(created, [], today) });
+      const currentStreak = await req.repo!.getHabitStreak(created.id, today);
+      res.status(201).json({ habit: buildHabitWithStats(created, [], today, currentStreak) });
     } catch (err) {
       next(err);
     }
@@ -186,8 +192,11 @@ export function createHabitsRouter(getToday: () => string = getTodayUTC): Router
         target = archived;
       }
 
-      const dates = await repo.listHabitDates(habitId);
-      res.json({ habit: buildHabitWithStats(target, dates, today) });
+      const [dates, currentStreak] = await Promise.all([
+        repo.listHabitDates(habitId),
+        repo.getHabitStreak(habitId, today),
+      ]);
+      res.json({ habit: buildHabitWithStats(target, dates, today, currentStreak) });
     } catch (err) {
       next(err);
     }
@@ -205,8 +214,11 @@ export function createHabitsRouter(getToday: () => string = getTodayUTC): Router
       const restored = await repo.setHabitArchived(habitId, null);
       if (!restored) throw notFound();
 
-      const dates = await repo.listHabitDates(habitId);
-      res.json({ habit: buildHabitWithStats(restored, dates, today) });
+      const [dates, currentStreak] = await Promise.all([
+        repo.listHabitDates(habitId),
+        repo.getHabitStreak(habitId, today),
+      ]);
+      res.json({ habit: buildHabitWithStats(restored, dates, today, currentStreak) });
     } catch (err) {
       next(err);
     }
@@ -233,8 +245,11 @@ export function createHabitsRouter(getToday: () => string = getTodayUTC): Router
       });
       if (!updated) throw notFound();
 
-      const dates = await repo.listHabitDates(habitId);
-      res.json({ habit: buildHabitWithStats(updated, dates, today) });
+      const [dates, currentStreak] = await Promise.all([
+        repo.listHabitDates(habitId),
+        repo.getHabitStreak(habitId, today),
+      ]);
+      res.json({ habit: buildHabitWithStats(updated, dates, today, currentStreak) });
     } catch (err) {
       next(err);
     }
@@ -283,11 +298,14 @@ export function createHabitsRouter(getToday: () => string = getTodayUTC): Router
         completed = true;
       }
 
-      const dates = await repo.listHabitDates(habitId);
+      const [dates, currentStreak] = await Promise.all([
+        repo.listHabitDates(habitId),
+        repo.getHabitStreak(habitId, today),
+      ]);
       res.json({
         completed,
         date: targetDate,
-        habit: buildHabitWithStats(habit, dates, today),
+        habit: buildHabitWithStats(habit, dates, today, currentStreak),
       });
     } catch (err) {
       next(err);

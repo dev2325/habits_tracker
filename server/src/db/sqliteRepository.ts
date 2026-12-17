@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { calculateCurrentStreak } from '../services/streakService.js';
 import type { AchievementRow, HabitRow, PublicUser } from '../types/index.js';
 import type {
   HabitPatch,
@@ -138,6 +139,11 @@ export class SqliteRepository implements Repository {
       )
       .all(habitId, this.userId) as Array<{ completed_date: string }>;
     return rows.map((r) => r.completed_date);
+  }
+
+  async getHabitStreak(habitId: string, today: string): Promise<number> {
+    const dates = await this.listHabitDates(habitId);
+    return calculateCurrentStreak(dates, today);
   }
 
   async hasLog(habitId: string, date: string): Promise<boolean> {

@@ -5,7 +5,6 @@ import {
   buildWeekdayStats,
   calculateBestStreak,
   calculateCompletionRate,
-  calculateCurrentStreak,
   calculateWeeklyProgress,
   getTodayUTC,
   isValidDateString,
@@ -65,9 +64,13 @@ export function createStatsRouter(getToday: () => string = getTodayUTC): Router 
       let completedToday = 0;
       let weeklyPercentageSum = 0;
 
-      const habitRankings: HabitRanking[] = activeHabits.map((habit) => {
+      const currentStreaks = await Promise.all(
+        activeHabits.map((habit) => repo.getHabitStreak(habit.id, today)),
+      );
+
+      const habitRankings: HabitRanking[] = activeHabits.map((habit, index) => {
         const dates = datesByHabit.get(habit.id) ?? [];
-        const currentStreak = calculateCurrentStreak(dates, today);
+        const currentStreak = currentStreaks[index];
         const bestStreak = calculateBestStreak(dates);
         const weekly = calculateWeeklyProgress(dates, today, habit.target_days_per_week);
         const completionRate30Days = calculateCompletionRate(
