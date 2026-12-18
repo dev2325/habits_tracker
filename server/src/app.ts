@@ -5,7 +5,12 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import helmet from 'helmet';
 import { ZodError } from 'zod';
 import type { RepositoryFactory } from './db/repository.js';
-import { createAuthMiddleware, type TokenVerifier } from './middleware/auth.js';
+import { createSupabaseRepositoryFactory } from './db/supabaseRepository.js';
+import {
+  createAuthMiddleware,
+  createSupabaseTokenVerifier,
+  type TokenVerifier,
+} from './middleware/auth.js';
 import { createAchievementsRouter } from './routes/achievements.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createExportRouter } from './routes/export.js';
@@ -93,4 +98,35 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Expr
   });
 
   return app;
+}
+
+let cachedVercelApp: Express | null = null;
+
+function getVercelApp(): Express {
+  if (cachedVercelApp) return cachedVercelApp;
+
+  const url = process.env.SUPABASE_URL;
+  const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+
+  if (!url || !publishableKey) {
+    const fallback = express();
+    fallback.use((_req, res) => {
+      res.status(500).json({
+        error: 'На сервере не заданы SUPABASE_URL и SUPABASE_PUBLISHABLE_KEY.',
+        code: 'MISSING_ENV',
+      });
+    });
+    cachedVercelApp = fallback;
+    return cachedVercelApp;
+  }
+
+  cachedVercelApp = createApp({
+    verifyToken: createSupabaseTokenVerifier({ url, publishableKey }),
+    repositories: createSupabaseRepositoryFactory({ url, publishableKey }),
+  });
+  return cachedVercelApp;
+}
+
+export default function handler(req: Request, res: Response): void {
+  getVercelApp()(req, res);
 }
