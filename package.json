@@ -2,6 +2,7 @@
   "name": "habits-tracker",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Веб-приложение для трекинга привычек на React и Node.js",
   "workspaces": [
     "server",
