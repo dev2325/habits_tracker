@@ -1,4 +1,16 @@
-import { Archive, ArchiveRestore, Check, Flame, Pencil, Trash2, Trophy } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  Check,
+  Flame,
+  Pencil,
+  Save,
+  StickyNote,
+  Trash2,
+  Trophy,
+} from 'lucide-react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { fetchHabitLogForDate, saveHabitNote } from '../api/habitNotes';
 import { CATEGORY_LABELS, type Habit } from '../types';
 import { formatRuDate, getLast7Days, getLocalToday } from '../utils/dates';
 import { HabitIcon } from './HabitIcon';
@@ -24,9 +36,89 @@ export function HabitCard({
   onArchive,
   onRestore,
 }: HabitCardProps) {
-  const recentDays = getLast7Days(today);
-  const completedSet = new Set(habit.completedDates);
+  const recentDays = useMemo(() => getLast7Days(today), [today]);
+  const completedSet = useMemo(() => new Set(habit.completedDates), [habit.completedDates]);
+  const completedRecentDays = useMemo(
+    () => recentDays.filter((d) => completedSet.has(d.date)).reverse(),
+    [recentDays, completedSet],
+  );
   const isArchived = Boolean(habit.isArchived);
+
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [selectedNoteDate, setSelectedNoteDate] = useState<string>(() =>
+    habit.completedToday ? today : (completedRecentDays[0]?.date ?? today),
+  );
+  const [activeLogId, setActiveLogId] = useState<string | null>(null);
+  const [noteText, setNoteText] = useState('');
+  const [noteLoading, setNoteLoading] = useState(false);
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const [noteSaved, setNoteSaved] = useState(false);
+
+  useEffect(() => {
+    if (completedRecentDays.length === 0) {
+      setNoteOpen(false);
+      return;
+    }
+    if (!completedSet.has(selectedNoteDate)) {
+      setSelectedNoteDate(habit.completedToday ? today : completedRecentDays[0].date);
+    }
+  }, [completedRecentDays, completedSet, habit.completedToday, selectedNoteDate, today]);
+
+  useEffect(() => {
+    if (!noteOpen || !completedSet.has(selectedNoteDate)) return;
+    let cancelled = false;
+
+    setNoteLoading(true);
+    setNoteError(null);
+    setNoteSaved(false);
+
+    fetchHabitLogForDate(habit.id, selectedNoteDate)
+      .then((record) => {
+        if (cancelled) return;
+        setActiveLogId(record?.id ?? null);
+        setNoteText(record?.note ?? '');
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setActiveLogId(null);
+        setNoteError(err instanceof Error ? err.message : 'Не удалось загрузить заметку');
+      })
+      .finally(() => {
+        if (!cancelled) setNoteLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [noteOpen, habit.id, selectedNoteDate, completedSet]);
+
+  const handleSaveNote = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = noteText.trim();
+    if (!trimmed) return;
+
+    setNoteSaving(true);
+    setNoteError(null);
+    setNoteSaved(false);
+    try {
+      let logId = activeLogId;
+      if (!logId) {
+        const record = await fetchHabitLogForDate(habit.id, selectedNoteDate);
+        logId = record?.id ?? null;
+        setActiveLogId(logId);
+      }
+      if (!logId) {
+        throw new Error('Запись выполнения за выбранную дату не найдена');
+      }
+      await saveHabitNote(logId, trimmed);
+      setNoteSaved(true);
+    } catch (err) {
+      setNoteError(err instanceof Error ? err.message : 'Не удалось сохранить заметку');
+    } finally {
+      setNoteSaving(false);
+    }
+  };
   const cardClasses = [
     'habit-card',
     habit.completedToday ? 'is-completed' : '',
@@ -172,6 +264,92 @@ export function HabitCard({
           );
         })}
       </div>
+
+      {!isArchived && completedRecentDays.length > 0 && (
+        <div className="habit-note-section">
+          <button
+            type="button"
+            className={`habit-note-toggle ${noteOpen ? 'open' : ''}`}
+            onClick={() => setNoteOpen((prev) => !prev)}
+            aria-expanded={noteOpen}
+          >
+            <StickyNote size={14} aria-hidden="true" />
+            <span>{noteOpen ? 'Скрыть заметку' : 'Заметка к выполнению'}</span>
+          </button>
+
+          {noteOpen && (
+            <form className="habit-note-form" onSubmit={(e) => void handleSaveNote(e)}>
+              <div className="habit-note-controls">
+                {completedRecentDays.length > 1 ? (
+                  <>
+                    <label className="habit-note-date-label" htmlFor={`note-date-${habit.id}`}>
+                      Дата:
+                    </label>
+                    <select
+                      id={`note-date-${habit.id}`}
+                      className="habit-note-date-select"
+                      value={selectedNoteDate}
+                      onChange={(e) => setSelectedNoteDate(e.target.value)}
+                      disabled={noteLoading || noteSaving}
+                    >
+                      {completedRecentDays.map((day) => (
+                        <option key={day.date} value={day.date}>
+                          {day.isToday
+                            ? `Сегодня (${formatRuDate(day.date)})`
+                            : formatRuDate(day.date)}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                ) : (
+                  <>
+                    <span className="habit-note-date-label">Дата:</span>
+                    <span className="habit-note-date-static">
+                      {selectedNoteDate === today
+                        ? `Сегодня (${formatRuDate(selectedNoteDate)})`
+                        : formatRuDate(selectedNoteDate)}
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <div className="habit-note-input-row">
+                <input
+                  type="text"
+                  className="habit-note-input"
+                  value={noteText}
+                  onChange={(e) => {
+                    setNoteText(e.target.value);
+                    if (noteSaved) setNoteSaved(false);
+                  }}
+                  placeholder={
+                    noteLoading ? 'Загружаем заметку...' : 'Как прошло выполнение? Добавьте заметку...'
+                  }
+                  aria-label={`Заметка для «${habit.title}» за ${formatRuDate(selectedNoteDate)}`}
+                  disabled={noteLoading || noteSaving}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-xs"
+                  disabled={noteLoading || noteSaving || !noteText.trim()}
+                >
+                  <Save size={13} />
+                  <span>{noteSaving ? 'Сохраняем...' : 'Сохранить'}</span>
+                </button>
+              </div>
+
+              {noteError && (
+                <div className="habit-note-error" role="alert">
+                  {noteError}
+                </div>
+              )}
+              {noteSaved && !noteError && (
+                <div className="habit-note-saved">Заметка сохранена и проиндексирована</div>
+              )}
+            </form>
+          )}
+        </div>
+      )}
     </article>
   );
 }

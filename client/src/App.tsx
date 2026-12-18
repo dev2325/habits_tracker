@@ -17,6 +17,7 @@ import { AuthForm } from './components/AuthForm';
 import { AvatarModal } from './components/AvatarModal';
 import { HabitCard } from './components/HabitCard';
 import { HabitModal } from './components/HabitModal';
+import { SmartNotesSearch } from './components/SmartNotesSearch';
 import { StatsDashboard } from './components/StatsDashboard';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import {
@@ -397,6 +398,8 @@ export function HabitsAppContent() {
                 </div>
               )}
             </section>
+
+            {habits.length > 0 && <SmartNotesSearch habits={habits} />}
 
             {habits.length > 0 && (
               <div className="habits-toolbar">
