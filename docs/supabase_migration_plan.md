@@ -3,7 +3,7 @@
 Ветка разработки: `feat/supabase-migration` (рабочая SQLite-версия сохранена в `main` и `dev`).
 
 ## Статус этапов
-- [x] **Шаг 1**: Подготовка проекта `habits-tracker` (`sjrkopmzzrapkdbgohlb`), применение схемы PostgreSQL 17, триггера профилей, индексов, RLS-политик и проверка `get_advisors` (`supabase/migrations/20261215153443_init_habits_tracker_schema_and_rls.sql`, `supabase/migrations/20261215153901_harden_rls_auto_enable_permissions.sql`).
+- [x] **Шаг 1**: Подготовка проекта `habits-tracker` (`<project-ref>`), применение схемы PostgreSQL 17, триггера профилей, индексов, RLS-политик и проверка `get_advisors` (`supabase/migrations/20261215153443_init_habits_tracker_schema_and_rls.sql`, `supabase/migrations/20261215153901_harden_rls_auto_enable_permissions.sql`).
 - [x] **Шаг 2**: Идемпотентный скрипт переноса (`scripts/migrate-sqlite-to-supabase.ts`), перенос 4 пользователей (с сохранением UUID и `bcrypt`-хешей без сброса паролей), 11 привычек (вкл. 2 архивные), 34 отметок и 11 достижений, сверка целостности и живая проверка входа + RLS.
 - [x] **Шаг 3**: Перевод бэкенда (`server/`) на Supabase Postgres и JWT-верификацию Supabase Auth (`server/src/db/repository.ts`, `supabaseRepository.ts`, `sqliteRepository.ts`, `middleware/auth.ts`; `POST /api/auth/register|login` удалены — вход/регистрация на клиенте через Supabase Auth, бэкенд оставил `GET /api/auth/me`).
 - [x] **Шаг 4**: Перевод фронтенда (`client/`) на Supabase Auth SDK (`@supabase/supabase-js`).
@@ -32,8 +32,8 @@
 
 ### 1.3. Целевой проект в Supabase
 - **Организация**: `MyOrg` (`id: grqqclvxyqoerfsxxkom`)
-- **Целевой проект**: **`habits-tracker`** (`ref: sjrkopmzzrapkdbgohlb`, регион `eu-west-1`, PostgreSQL `17.12.0.002`)
-- **API URL**: `https://sjrkopmzzrapkdbgohlb.supabase.co`
+- **Целевой проект**: **`habits-tracker`** (`ref: <project-ref>`, регион `eu-west-1`, PostgreSQL `17.12.0.002`)
+- **API URL**: `https://<project-ref>.supabase.co`
 - **Статус**: `ACTIVE_HEALTHY` (схема, RLS и данные развёрнуты и проверены).
 
 ---
@@ -122,8 +122,8 @@ erDiagram
 
 ## 4. Пошаговый план реализации
 
-### Шаг 1. Подготовка проекта `habits-tracker` (`sjrkopmzzrapkdbgohlb`) и применение схемы + RLS — ВЫПОЛНЕНО
-1. Подключиться к активному проекту `habits-tracker` (`sjrkopmzzrapkdbgohlb`, `ACTIVE_HEALTHY`, Postgres `17.12`).
+### Шаг 1. Подготовка проекта `habits-tracker` (`<project-ref>`) и применение схемы + RLS — ВЫПОЛНЕНО
+1. Подключиться к активному проекту `habits-tracker` (`<project-ref>`, `ACTIVE_HEALTHY`, Postgres `17.12`).
 2. Проверить текущие таблицы и расширения (`list_tables`, `list_extensions`), получить URL проекта и publishable key (`get_project_url`, `get_publishable_keys`).
 3. Применить DDL-схему (`profiles`, `habits`, `habit_logs`, `achievements`), триггер создания профиля, индексы, `GRANT`/`REVOKE` и RLS-политики, сохранить версионируемые файлы миграций в `supabase/migrations/`.
 4. Запустить `get_advisors` (`security`, `performance`, `health`) через Supabase MCP и убедиться в отсутствии предупреждений по схеме и RLS.
